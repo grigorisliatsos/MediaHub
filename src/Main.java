@@ -35,12 +35,12 @@ public class Main extends JFrame {
     // ── Palette ───────────────────────────────────────────────────────────────
     static boolean darkMode = false;
 
-    static Color bg()       { return darkMode ? new Color(15,15,20)    : new Color(248,248,246); }
-    static Color surface()  { return darkMode ? new Color(25,25,32)    : Color.WHITE; }
-    static Color surface2() { return darkMode ? new Color(36,36,46)    : new Color(243,242,239); }
-    static Color border()   { return darkMode ? new Color(58,58,72)    : new Color(218,216,210); }
-    static Color txt()      { return darkMode ? new Color(240,240,245) : new Color(22,22,20); }
-    static Color txtMuted() { return darkMode ? new Color(165,165,175) : new Color(115,113,108); }
+    static Color bg()       { return darkMode ? new Color(13,13,18)    : new Color(248,248,246); }
+    static Color surface()  { return darkMode ? new Color(27,27,35)    : Color.WHITE; }
+    static Color surface2() { return darkMode ? new Color(45,45,58)    : new Color(243,242,239); }
+    static Color border()   { return darkMode ? new Color(76,76,94)    : new Color(218,216,210); }
+    static Color txt()      { return darkMode ? new Color(245,245,250) : new Color(22,22,20); }
+    static Color txtMuted() { return darkMode ? new Color(172,172,185) : new Color(115,113,108); }
 
     // Νέο Petrol / Teal Accent Χρώμα
     static Color accent()   { return new Color(11, 130, 134); }
@@ -56,7 +56,7 @@ public class Main extends JFrame {
     static Color gameBg()    { return darkMode ? new Color(78,52,4)     : new Color(254,243,199); }
 
     static Color starOn()   { return new Color(251,191,36); }
-    static Color starOff()  { return darkMode ? new Color(60,60,72)    : new Color(209,207,200); }
+    static Color starOff()  { return darkMode ? new Color(80,80,98)    : new Color(209,207,200); }
     static Color danger()   { return new Color(239,68,68); }
     static Color dangerBg() { return darkMode ? new Color(69,10,10)    : new Color(254,226,226); }
     static Color editCol()  { return new Color(16,185,129); }
@@ -78,6 +78,38 @@ public class Main extends JFrame {
     private boolean dirty = false;               // υπαρχουν μη-αποθηκευμενες αλλαγες;
     private int     filterMinRating = 0;         // 0 = ολες, 4 = 4+ αστερια
     private String  filterStatus = "";           // "" = ολες οι καταστασεις
+    private String  filterPerson = "";           // "" = κανενα· αλλιως ακριβες ονομα (σκηνοθετης/ηθοποιος/συγγραφεας/developer)
+    private JPanel  personBar;                   // μπαρα «Καταχωρησεις με: X» πανω απο τη λιστα
+
+    // ── Ατομα (people) ────────────────────────────────────────────────────────
+    // Κανονικοποιηση για συγκριση: πεζα + χωρις τονους, ωστε «Νόλαν» == «νολαν».
+    static String norm(String s) {
+        if (s == null) return "";
+        return java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "").toLowerCase(Locale.ROOT).trim();
+    }
+    private static List<String> splitNames(String csv) {
+        List<String> out = new ArrayList<>();
+        if (csv == null) return out;
+        for (String p : csv.split(",")) { String n = p.trim(); if (!n.isEmpty()) out.add(n); }
+        return out;
+    }
+    // Ο ρολος του ατομου στην καταχωρηση (ή null αν δεν συμμετεχει). Ακριβες ταιριασμα ονοματος,
+    // οχι substring — αλλιως ο «Ann» θα εβγαζε και τη «Joanna».
+    private static String roleOf(MediaItem i, String person) {
+        String p = norm(person);
+        if (i instanceof Movie m) {
+            if (splitNames(m.getDirector()).stream().anyMatch(n -> norm(n).equals(p))) return "Σκηνοθετης";
+            if (splitNames(m.getActors()).stream().anyMatch(n -> norm(n).equals(p)))   return "Ηθοποιος";
+        } else if (i instanceof Series s) {
+            if (splitNames(s.getActors()).stream().anyMatch(n -> norm(n).equals(p)))   return "Ηθοποιος";
+        } else if (i instanceof Book b) {
+            if (splitNames(b.getAuthor()).stream().anyMatch(n -> norm(n).equals(p)))   return "Συγγραφεας";
+        } else if (i instanceof VideoGame g) {
+            if (splitNames(g.getDeveloper()).stream().anyMatch(n -> norm(n).equals(p))) return "Developer";
+        }
+        return null;
+    }
 
     // Κωδικα & ετικετες καταστασης
     static final String[] STATUS_KEYS   = {"", "pending", "in_progress", "completed", "abandoned"};
@@ -107,7 +139,12 @@ public class Main extends JFrame {
     // ── Εικονες ───────────────────────────────────────────────────────────────
     private String pendingImagePath = "";            // εικονα επιλεγμενη στη φορμα προσθηκης
     private JLabel imageNameLabel;                    // ονομα αρχειου που εμφανιζεται
-    private final Map<String, ImageIcon> thumbCache = new HashMap<>();
+    private final ImageStore imageStore = new ImageStore(IMAGE_DIR);
+
+    // ── Προφιλ ατομων (φωτογραφια + σημειωσεις ανα σκηνοθετη/ηθοποιο/συγγραφεα/developer)
+    private static final File PEOPLE_FILE =
+            new File(System.getProperty("user.home"), "mediahub_people.json");
+    private final PersonStore people = new PersonStore(PEOPLE_FILE);
 
     // ── UI refs ───────────────────────────────────────────────────────────────
     private JPanel      rootPanel, listPanel, statsPanel;
@@ -120,6 +157,10 @@ public class Main extends JFrame {
     private JPanel      dateRow1Panel, dateRow2Panel, platPanel, extraRow3Panel;
     private JLabel      countLabel;
     private JTabbedPane tabs;
+    // -- Animation του κινουμενου (sliding) δεικτη κατω απο το επιλεγμενο tab --
+    private float tabUnderlineX = -1f, tabUnderlineW = 0f;
+    private float tabUnderlineTargetX = 0f, tabUnderlineTargetW = 0f;
+    private javax.swing.Timer tabUnderlineTimer;
     private JPanel      filterBar;
     private RatingPanel ratingPanel;
     private JTextArea   notesArea;
@@ -138,12 +179,31 @@ public class Main extends JFrame {
     public static void main(String[] args) {
         SwingUtilities.invokeLater(() -> {
             try { UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName()); } catch (Exception ignored) {}
-            new Main().setVisible(true);
+            new SplashScreen().showFor(1100, () -> new Main().setVisible(true));
         });
+    }
+
+    // Δημιουργει ενα εικονιδιο εφαρμογης (taskbar/παραθυρο) χωρις εξωτερικο αρχειο εικονας.
+    private static Image createAppIcon() {
+        int s = 64;
+        BufferedImage img = new BufferedImage(s, s, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g2 = img.createGraphics();
+        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g2.setColor(new Color(11, 130, 134));
+        g2.fill(new RoundRectangle2D.Float(2, 2, s - 4, s - 4, 18, 18));
+        g2.setColor(Color.WHITE);
+        g2.setFont(new Font("Segoe UI", Font.BOLD, 34));
+        FontMetrics fm = g2.getFontMetrics();
+        String glyph = "M";
+        int tw = fm.stringWidth(glyph);
+        g2.drawString(glyph, (s - tw) / 2, (s + fm.getAscent()) / 2 - 6);
+        g2.dispose();
+        return img;
     }
 
     public Main() {
         setTitle("MediaHub");
+        setIconImage(createAppIcon());
         setSize(1080, 780);
         setMinimumSize(new Dimension(880, 650));
         setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
@@ -461,10 +521,22 @@ public class Main extends JFrame {
         searchField.setFont(FONT_BODY); searchField.setBackground(surface2());
         searchField.setForeground(txt()); searchField.setCaretColor(txt());
         searchField.setBorder(BorderFactory.createEmptyBorder()); searchField.setOpaque(false);
+        JLabel clearSearchBtn = new JLabel("\u2715");   // ✕ -- καθαρισμος αναζητησης με ενα κλικ
+        clearSearchBtn.setFont(FONT_SMALL); clearSearchBtn.setForeground(txtMuted());
+        clearSearchBtn.setBorder(new EmptyBorder(0,6,0,0));
+        clearSearchBtn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        clearSearchBtn.setToolTipText("Καθαρισμος αναζητησης");
+        clearSearchBtn.setVisible(false);
+        clearSearchBtn.addMouseListener(new MouseAdapter(){
+            @Override public void mouseClicked(MouseEvent e){ searchField.setText(""); searchField.requestFocusInWindow(); }
+            @Override public void mouseEntered(MouseEvent e){ clearSearchBtn.setForeground(txt()); }
+            @Override public void mouseExited(MouseEvent e) { clearSearchBtn.setForeground(txtMuted()); }
+        });
         searchWrap.add(si, BorderLayout.WEST); searchWrap.add(searchField, BorderLayout.CENTER);
+        searchWrap.add(clearSearchBtn, BorderLayout.EAST);
         searchField.getDocument().addDocumentListener(new DocumentListener(){
-            public void insertUpdate(DocumentEvent e)  { searchQuery=searchField.getText(); refreshList(); }
-            public void removeUpdate(DocumentEvent e)  { searchQuery=searchField.getText(); refreshList(); }
+            public void insertUpdate(DocumentEvent e)  { searchQuery=searchField.getText(); clearSearchBtn.setVisible(!searchQuery.isEmpty()); refreshList(); }
+            public void removeUpdate(DocumentEvent e)  { searchQuery=searchField.getText(); clearSearchBtn.setVisible(!searchQuery.isEmpty()); refreshList(); }
             public void changedUpdate(DocumentEvent e) {}
         });
 
@@ -498,7 +570,14 @@ public class Main extends JFrame {
             }
             @Override protected void paintTabBackground(Graphics g,int p,int i,int x,int y,int w,int h,boolean sel){
                 g.setColor(sel ? surface() : bg()); g.fillRect(x,y,w,h);
-                if (sel){ g.setColor(accent()); g.fillRect(x,y+h-3,w,3); }
+                g.setColor(accent());
+                if (tabUnderlineW > 0) {
+                    // Κοινος, κινουμενος δεικτης -- ζωγραφιζεται σε καθε tab με τις ιδιες global συντεταγμενες
+                    // (βλ. animateTabUnderline). Ασφαλες γιατι τα tabs ζωγραφιζονται σειριακα απο αριστερα προς τα δεξια.
+                    g.fillRect(Math.round(tabUnderlineX), y+h-3, Math.round(tabUnderlineW), 3);
+                } else if (sel) {
+                    g.fillRect(x, y+h-3, w, 3);   // εφεδρικο, πριν προλαβει να αρχικοποιηθει το animation state
+                }
             }
             @Override protected void paintTabBorder(Graphics g,int p,int i,int x,int y,int w,int h,boolean sel){}
             @Override protected void paintContentBorder(Graphics g,int p,int sel){}
@@ -516,7 +595,7 @@ public class Main extends JFrame {
         String[] fKeys   = {"all","movie","series","book","game"};
         for (int i=0;i<filters.length;i++) {
             final String key=fKeys[i];
-            ChipButton chip = new ChipButton(filters[i], key.equals(filterType));
+            ChipButton chip = new ChipButton(filters[i], key, key.equals(filterType));
             chip.addActionListener(e -> {
                 filterType=key;
                 for (Component c : filterBar.getComponents())
@@ -530,7 +609,7 @@ public class Main extends JFrame {
         // Διαχωριστικο + quick filters
         JLabel sep = new JLabel("  |  "); sep.setForeground(border()); filterBar.add(sep);
 
-        favChip = new ChipButton("♥ Αγαπημενα", filterFavorite);
+        favChip = new ChipButton("♥ Αγαπημενα", "fav", filterFavorite);
         favChip.setFont(FONT_SYM);
         favChip.addActionListener(e -> {
             filterFavorite = !filterFavorite;
@@ -539,7 +618,7 @@ public class Main extends JFrame {
         });
         filterBar.add(favChip);
 
-        ratingChip = new ChipButton("4★+", filterMinRating>0);
+        ratingChip = new ChipButton("4★+", "rating", filterMinRating>0);
         ratingChip.setFont(FONT_SYM);
         ratingChip.addActionListener(e -> {
             filterMinRating = (filterMinRating==0) ? 4 : 0;
@@ -566,7 +645,15 @@ public class Main extends JFrame {
         JPanel filterRight = new JPanel(new FlowLayout(FlowLayout.RIGHT,12,10));
         filterRight.setOpaque(false); filterRight.add(countLabel);
         filterRow.add(filterBar, BorderLayout.WEST); filterRow.add(filterRight, BorderLayout.EAST);
-        collTab.add(filterRow, BorderLayout.NORTH);
+        personBar = new JPanel(new BorderLayout(10,0));
+        personBar.setBackground(darkMode ? new Color(10,52,54) : new Color(225,243,243));
+        personBar.setBorder(new CompoundBorder(new MatteBorder(0,3,0,0,accent()), new EmptyBorder(8,14,8,14)));
+        personBar.setVisible(false);
+        JPanel personWrap = new JPanel(new BorderLayout()); personWrap.setOpaque(false);
+        personWrap.setBorder(new EmptyBorder(0,16,6,16)); personWrap.add(personBar, BorderLayout.CENTER);
+        JPanel collNorth = new JPanel(new BorderLayout()); collNorth.setOpaque(false);
+        collNorth.add(filterRow, BorderLayout.NORTH); collNorth.add(personWrap, BorderLayout.SOUTH);
+        collTab.add(collNorth, BorderLayout.NORTH);
 
         listPanel = new JPanel();
         listPanel.setLayout(new BoxLayout(listPanel, BoxLayout.Y_AXIS));
@@ -588,9 +675,39 @@ public class Main extends JFrame {
         tabs.addTab("Στατιστικα", statsScroll);
 
         tabs.addChangeListener(e -> { if (tabs.getSelectedIndex()==1) refreshStats(); });
+        tabs.addChangeListener(e -> animateTabUnderline());
         main.add(tabs, BorderLayout.CENTER);
         refreshList();
+        // Συγχρονισμος της θεσης του δεικτη tab μολις η διαταξη (layout) εχει ολοκληρωθει.
+        SwingUtilities.invokeLater(this::animateTabUnderline);
         return main;
+    }
+
+    // Ενημερωνει (ομαλα, με animation) τη θεση/πλατος του κινουμενου δεικτη κατω απο το επιλεγμενο tab.
+    private void animateTabUnderline() {
+        if (tabs == null || tabs.getTabCount() == 0) return;
+        Rectangle r = tabs.getBoundsAt(tabs.getSelectedIndex());
+        if (r == null || r.width <= 0) return;
+        tabUnderlineTargetX = r.x;
+        tabUnderlineTargetW = r.width;
+        if (tabUnderlineX < 0) {   // πρωτη φορα -- χωρις animation, πηγαινε κατευθειαν εκει
+            tabUnderlineX = tabUnderlineTargetX;
+            tabUnderlineW = tabUnderlineTargetW;
+            tabs.repaint();
+            return;
+        }
+        if (tabUnderlineTimer != null && tabUnderlineTimer.isRunning()) return;   // ηδη κινειται -- ο στοχος μολις ενημερωθηκε
+        tabUnderlineTimer = new javax.swing.Timer(10, e2 -> {
+            float t = 0.22f;
+            tabUnderlineX += (tabUnderlineTargetX - tabUnderlineX) * t;
+            tabUnderlineW += (tabUnderlineTargetW - tabUnderlineW) * t;
+            if (Math.abs(tabUnderlineTargetX - tabUnderlineX) < 0.6f && Math.abs(tabUnderlineTargetW - tabUnderlineW) < 0.6f) {
+                tabUnderlineX = tabUnderlineTargetX; tabUnderlineW = tabUnderlineTargetW;
+                ((javax.swing.Timer) e2.getSource()).stop();
+            }
+            tabs.repaint();
+        });
+        tabUnderlineTimer.start();
     }
 
     private void updateDynamicFields() {
@@ -644,30 +761,31 @@ public class Main extends JFrame {
             int year = Integer.parseInt(yearTx);
 
             // Έλεγχος Διπλοτύπων (Title + Year + Type)
+            String normType = MediaItemFactory.normalize(type);
             boolean exists = collection.stream().anyMatch(i ->
-                    i.getTitle().equalsIgnoreCase(title) && i.getYear() == year && typeLabel(i).equalsIgnoreCase(type == "Video Game" ? "Game" : type)
+                    i.getTitle().equalsIgnoreCase(title) && i.getYear() == year
+                            && MediaItemFactory.normalize(typeLabel(i)).equals(normType)
             );
             if (exists) {
                 int choice = JOptionPane.showConfirmDialog(this, "Αυτός ο τίτλος υπάρχει ήδη για το έτος αυτό. Θέλεις να τον προσθέσεις ξανά;", "Προειδοποίηση Διπλοτύπου", JOptionPane.YES_NO_OPTION);
                 if (choice != JOptionPane.YES_OPTION) return;
             }
 
-            MediaItem item;
-            switch (type) {
-                case "Ταινια" -> { Movie m = new Movie(title,year,genre,extra1,extra2); m.setWatchDate(date1); item=m; }
-                case "Σειρα" -> { Series s = new Series(title,year,genre,Integer.parseInt(extra1),extra2); s.setStartDate(date1); s.setEndDate(date2); item=s; }
-                case "Βιβλιο" -> { Book b = new Book(title,year,genre,extra1,Integer.parseInt(extra2)); b.setPublisher(extraField3.getText().trim()); b.setStartDate(date1); b.setEndDate(date2); item=b; }
-                case "Video Game" -> {
-                    VideoGame g = new VideoGame(title,year,genre,extra1,extra2);
-                    g.setStartDate(date1); g.setEndDate(date2);
-                    g.setHasPlatinum(platCheckBox.isSelected());
-                    g.setPlatinumDate(g.hasPlatinum() ? platDateField.getText().trim() : "");
-                    item=g;
-                }
-                default -> { showToast("Αγνωστος τυπος!", false); return; }
+            MediaItem item = MediaItemFactory.create(normType, title, year, genre, extra1, extra2);
+            if (item == null) { showToast("Αγνωστος τυπος!", false); return; }
+            if (item instanceof Movie m) {
+                m.setWatchDate(date1);
+            } else if (item instanceof Series s) {
+                s.setStartDate(date1); s.setEndDate(date2);
+            } else if (item instanceof Book b) {
+                b.setPublisher(extraField3.getText().trim()); b.setStartDate(date1); b.setEndDate(date2);
+            } else if (item instanceof VideoGame g) {
+                g.setStartDate(date1); g.setEndDate(date2);
+                g.setHasPlatinum(platCheckBox.isSelected());
+                g.setPlatinumDate(g.hasPlatinum() ? platDateField.getText().trim() : "");
             }
             item.setRating(ratingPanel.getRating());
-            item.setImagePath(persistImage(pendingImagePath));
+            item.setImagePath(imageStore.persist(pendingImagePath));
             item.setNotes(notesArea.getText().trim());
             item.setStatusKey(statusKeyFromLabel((String) statusBox.getSelectedItem()));
             item.setFavorite(favCheckBox.isSelected());
@@ -737,7 +855,7 @@ public class Main extends JFrame {
         // ── Κεφαλιδα: εικονα + τιτλος ──
         JPanel header = new JPanel(new BorderLayout(16,0)); header.setOpaque(false); header.setAlignmentX(LEFT_ALIGNMENT);
         header.setMaximumSize(new Dimension(Integer.MAX_VALUE, 150));
-        ImageIcon thumb = loadThumb(item.getImagePath(), 92, 130);
+        ImageIcon thumb = imageStore.loadThumb(item.getImagePath(), 92, 130);
         if (thumb != null) {
             JLabel img=new JLabel(thumb); img.setVerticalAlignment(SwingConstants.TOP);
             img.setBorder(new LineBorder(border(),1,true)); header.add(img, BorderLayout.WEST);
@@ -773,20 +891,20 @@ public class Main extends JFrame {
 
         // ── Λεπτομερειες ανα τυπο (στοιχισμενες γραμμες) ──
         if (item instanceof Movie m) {
-            root.add(infoLine("Σκηνοθετης", m.getDirector()));
-            root.add(infoLine("Ηθοποιοι", m.getActors()));
+            root.add(infoLinePeople("Σκηνοθετης", m.getDirector(), dlg));
+            root.add(infoLinePeople("Ηθοποιοι", m.getActors(), dlg));
             root.add(infoLine("Παρακολουθηση", m.getWatchDate()));
         } else if (item instanceof Series s) {
             root.add(infoLine("Σεζον", String.valueOf(s.getSeasons())));
-            root.add(infoLine("Ηθοποιοι", s.getActors()));
+            root.add(infoLinePeople("Ηθοποιοι", s.getActors(), dlg));
             root.add(infoLine("Παρακολουθηση", dateRange(s.getStartDate(), s.getEndDate())));
         } else if (item instanceof Book b) {
-            root.add(infoLine("Συγγραφεας", b.getAuthor()));
+            root.add(infoLinePeople("Συγγραφεας", b.getAuthor(), dlg));
             root.add(infoLine("Εκδοτης", b.getPublisher()));
             root.add(infoLine("Σελιδες", String.valueOf(b.getPages())));
             root.add(infoLine("Αναγνωση", dateRange(b.getStartDate(), b.getEndDate())));
         } else if (item instanceof VideoGame g) {
-            root.add(infoLine("Developer", g.getDeveloper()));
+            root.add(infoLinePeople("Developer", g.getDeveloper(), dlg));
             root.add(infoLine("Platform", g.getPlatform()));
             root.add(infoLine("Παιξιμο", dateRange(g.getStartDate(), g.getEndDate())));
             if (g.hasPlatinum()) root.add(infoLine("Platinum", "Ναι" + (g.getPlatinumDate().isEmpty()?"":"  ("+g.getPlatinumDate()+")")));
@@ -857,6 +975,341 @@ public class Main extends JFrame {
         p.add(l, BorderLayout.WEST); p.add(v, BorderLayout.CENTER);
         p.setMaximumSize(new Dimension(Integer.MAX_VALUE, p.getPreferredSize().height));
         return p;
+    }
+
+    // Σαν infoLine, αλλα η τιμη μπορει να περιεχει ενα ή περισσοτερα ονοματα
+    // (χωρισμενα με κομμα -- π.χ. ηθοποιοι), και καθε ονομα γινεται clickable
+    // link: κλικ -> searchForPerson (βλ. παρακατω) -- δειχνει ολες τις καταχωρησεις
+    // οπου εμφανιζεται αυτο το ονομα (σκηνοθετης, ηθοποιος, συγγραφεας, developer...).
+    // dlgToClose: το παραθυρο προβολης που πρεπει να κλεισει πριν εμφανιστει η αναζητηση (ή null).
+    private JPanel infoLinePeople(String label, String value, JDialog dlgToClose) {
+        if (value == null || value.trim().isEmpty()) {
+            JPanel e = new JPanel(); e.setOpaque(false);
+            e.setMaximumSize(new Dimension(0,0)); e.setPreferredSize(new Dimension(0,0));
+            return e;
+        }
+        JPanel p = new JPanel(new BorderLayout(12,0)); p.setOpaque(false); p.setAlignmentX(LEFT_ALIGNMENT);
+        p.setBorder(new EmptyBorder(0,0,11,0));
+        JLabel l = new JLabel(label); l.setFont(FONT_SMALL); l.setForeground(txtMuted());
+        l.setPreferredSize(new Dimension(120, 20)); l.setVerticalAlignment(SwingConstants.TOP);
+        JPanel names = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 2)); names.setOpaque(false);
+        String[] parts = value.split(",");
+        for (int i = 0; i < parts.length; i++) {
+            String name = parts[i].trim();
+            if (name.isEmpty()) continue;
+            names.add(personLink(name, dlgToClose, FONT_BODY));
+            if (i < parts.length - 1) {
+                JLabel comma = new JLabel(",\u00A0\u00A0"); comma.setFont(FONT_BODY); comma.setForeground(txt());
+                names.add(comma);
+            }
+        }
+        p.add(l, BorderLayout.WEST); p.add(names, BorderLayout.CENTER);
+        p.setMaximumSize(new Dimension(Integer.MAX_VALUE, p.getPreferredSize().height));
+        return p;
+    }
+
+    // Ενα «κλικαρισμενο» ονομα (σκηνοθετης/ηθοποιος/συγγραφεας/developer κλπ):
+    // υπογραμμιζεται στο hover, και στο κλικ ανοιγει αναζητηση για ολες τις
+    // καταχωρησεις οπου εμφανιζεται αυτο το ονομα.
+    private JLabel personLink(String name, JDialog dlgToClose, Font font) {
+        JLabel lbl = new JLabel(name);
+        lbl.setFont(font); lbl.setForeground(accent());
+        lbl.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        lbl.setToolTipText("Προφιλ: " + name);
+        if (people.hasPhoto(name)) {                       // μικρο avatar διπλα στο ονομα
+            lbl.setIcon(avatarIcon(name, font.getSize() + 5));
+            lbl.setIconTextGap(4);
+        }
+        lbl.addMouseListener(new MouseAdapter() {
+            @Override public void mouseClicked(MouseEvent e) {
+                if (dlgToClose != null) dlgToClose.dispose();
+                openPersonDialog(name);
+            }
+            @Override public void mouseEntered(MouseEvent e) { lbl.setText("<html><u>" + htmlEsc(name) + "</u></html>"); }
+            @Override public void mouseExited(MouseEvent e)  { lbl.setText(name); }
+        });
+        return lbl;
+    }
+
+    // Αναζητα ολη τη συλλογη για ενα συγκεκριμενο ατομο (σκηνοθετη/ηθοποιο/συγγραφεα/developer):
+    // καθαριζει τα υπολοιπα φιλτρα (τυπος/αγαπημενα/βαθμολογια/κατασταση) ωστε να
+    // φανουν ΟΛΕΣ οι σχετικες καταχωρησεις, βαζει το ονομα στην αναζητηση και παει στο tab συλλογης.
+    private void searchForPerson(String name) {
+        if (name == null || name.trim().isEmpty()) return;
+        filterType = "all"; filterFavorite = false; filterMinRating = 0; filterStatus = "";
+        if (statusFilterBox != null) statusFilterBox.setSelectedIndex(0);
+        if (favChip != null) favChip.setChipSelected(false);
+        if (ratingChip != null) ratingChip.setChipSelected(false);
+        if (filterBar != null)
+            for (Component c : filterBar.getComponents())
+                if (c instanceof ChipButton cb && cb != favChip && cb != ratingChip)
+                    cb.setChipSelected(cb.key.equals("all"));
+        filterPerson = name.trim();
+        if (searchField != null) searchField.setText("");   // καθαρη αναζητηση — το φιλτρο ατομου αρκει
+        searchQuery = "";
+        if (tabs != null) tabs.setSelectedIndex(0);
+        refreshList();
+    }
+
+    private void clearPersonFilter() { filterPerson = ""; refreshList(); }
+
+    // Ενημερωνει τη μπαρα: «Καταχωρησεις με: Christopher Nolan · Σκηνοθετης σε 4 · Ηθοποιος σε 1   [✕]»
+    private void updatePersonBar() {
+        if (personBar == null) return;
+        personBar.removeAll();
+        if (filterPerson.isEmpty()) { personBar.setVisible(false); return; }
+        Map<String,Long> roles = new LinkedHashMap<>();
+        for (MediaItem i : collection) { String r = roleOf(i, filterPerson); if (r != null) roles.merge(r, 1L, Long::sum); }
+        StringBuilder rs = new StringBuilder();
+        roles.forEach((r,c) -> rs.append("   ·   ").append(r).append(" σε ").append(c));
+        JLabel lbl = new JLabel("<html>Καταχωρησεις με: <b>" + htmlEsc(filterPerson) + "</b>"
+                + "<span style='color:" + hex(txtMuted()) + "'>" + htmlEsc(rs.toString()) + "</span></html>");
+        lbl.setFont(FONT_BODY); lbl.setForeground(txt());
+        lbl.setIcon(avatarIcon(filterPerson, 30)); lbl.setIconTextGap(10);
+        JButton prof = smallBtn("Προφιλ");
+        prof.addActionListener(e -> openPersonDialog(filterPerson));
+        JButton x = smallBtn("\u2715  Καθαρισμος");
+        x.setToolTipText("Εμφανιση ολης της συλλογης");
+        x.addActionListener(e -> clearPersonFilter());
+        JPanel btns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0)); btns.setOpaque(false);
+        btns.add(prof); btns.add(x);
+        personBar.add(lbl, BorderLayout.CENTER); personBar.add(btns, BorderLayout.EAST);
+        personBar.setVisible(true);
+        personBar.revalidate(); personBar.repaint();
+    }
+    private static String hex(Color c) { return String.format("#%02x%02x%02x", c.getRed(), c.getGreen(), c.getBlue()); }
+
+    // ── Προφιλ ατομου ─────────────────────────────────────────────────────────
+
+    private String canonicalName(String n) {
+        PersonStore.Person p = people.get(n);
+        if (p != null) return p.getName();
+        String k = PersonStore.key(n);
+        for (MediaItem i : collection) {
+            List<String> all = new ArrayList<>();
+            if (i instanceof Movie m) { all.addAll(splitNames(m.getDirector())); all.addAll(splitNames(m.getActors())); }
+            else if (i instanceof Series s) all.addAll(splitNames(s.getActors()));
+            else if (i instanceof Book b) all.addAll(splitNames(b.getAuthor()));
+            else if (i instanceof VideoGame g) all.addAll(splitNames(g.getDeveloper()));
+            for (String a : all) if (PersonStore.key(a).equals(k)) return a;
+        }
+        return n;
+    }
+
+    // Στρογγυλο avatar: η φωτογραφια του ατομου (κομμενη σε κυκλο, με ομαλη ακρη)
+    // ή, αν δεν εχει, τα αρχικα του πανω σε κυκλο στο χρωμα της εφαρμογης.
+    private ImageIcon avatarIcon(String name, int size) {
+        BufferedImage img = new BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g2 = img.createGraphics();
+        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+        g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+        Ellipse2D circle = new Ellipse2D.Float(0, 0, size, size);
+        PersonStore.Person p = people.get(name);
+        ImageIcon photo = p == null ? null : imageStore.loadThumb(p.getPhotoPath(), size * 2, size * 2);
+        if (photo != null) {
+            // μασκα: πρωτα ο κυκλος (antialiased), μετα η εικονα μονο μεσα του (SrcIn)
+            g2.setColor(Color.WHITE); g2.fill(circle);
+            g2.setComposite(AlphaComposite.SrcIn);
+            g2.drawImage(photo.getImage(), 0, 0, size, size, null);
+        } else {
+            g2.setColor(accent()); g2.fill(circle);
+            String[] w = name.trim().split("\\s+");
+            String ini = (w[0].isEmpty() ? "?" : w[0].substring(0, 1))
+                    + (w.length > 1 ? w[w.length - 1].substring(0, 1) : "");
+            ini = ini.toUpperCase();
+            g2.setColor(Color.WHITE);
+            g2.setFont(new Font("Segoe UI", Font.BOLD, Math.max(8, (int) (size * 0.38))));
+            FontMetrics fm = g2.getFontMetrics();
+            g2.drawString(ini, (size - fm.stringWidth(ini)) / 2, (size - fm.getHeight()) / 2 + fm.getAscent());
+        }
+        g2.dispose();
+        return new ImageIcon(img);
+    }
+
+    // Παραθυρο προφιλ: φωτογραφια (κλικ για αλλαγη), ρολοι, στατιστικα, σημειωσεις
+    // και ολες οι καταχωρησεις του ατομου (κλικ σε μια -> προβολη της).
+    private void openPersonDialog(String rawName) {
+        if (rawName == null || rawName.trim().isEmpty()) return;
+        // «Κανονικο» ονομα για εμφανιση: οπως εχει αποθηκευτει στο προφιλ, αλλιως οπως γραφτηκε στις καταχωρησεις
+        final String name = canonicalName(rawName.trim());
+        List<MediaItem> works = collection.stream()
+                .filter(i -> roleOf(i, name) != null)
+                .sorted(Comparator.comparingInt(MediaItem::getYear).reversed()
+                        .thenComparing(i -> i.getTitle().toLowerCase()))
+                .collect(Collectors.toList());
+
+        JDialog dlg = new JDialog(this, name, true);
+        JPanel root = new ViewPane(); root.setLayout(new BoxLayout(root, BoxLayout.Y_AXIS));
+        root.setBackground(surface()); root.setBorder(new EmptyBorder(24,28,24,28));
+
+        // ── Κεφαλιδα: avatar + ονομα + ρολοι + στατιστικα ──
+        JPanel header = new JPanel(new BorderLayout(20,0)); header.setOpaque(false);
+        header.setAlignmentX(LEFT_ALIGNMENT); header.setMaximumSize(new Dimension(Integer.MAX_VALUE, 130));
+        JLabel avatar = new JLabel(avatarIcon(name, 112));
+        avatar.setVerticalAlignment(SwingConstants.TOP);
+        avatar.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        avatar.setToolTipText("Κλικ για αλλαγη φωτογραφιας");
+        header.add(avatar, BorderLayout.WEST);
+
+        JPanel tb = new JPanel(); tb.setOpaque(false); tb.setLayout(new BoxLayout(tb, BoxLayout.Y_AXIS));
+        JLabel nameLbl = new JLabel("<html><div style='width:360px'>" + htmlEsc(name) + "</div></html>");
+        nameLbl.setFont(new Font("Segoe UI", Font.BOLD, 20)); nameLbl.setForeground(txt()); nameLbl.setAlignmentX(LEFT_ALIGNMENT);
+        tb.add(nameLbl); tb.add(vgap(8));
+
+        // Ρολοι ως χρωματιστα pills (π.χ. «Σκηνοθετης · 3»)
+        Map<String,Long> roles = new LinkedHashMap<>();
+        for (MediaItem i : works) roles.merge(roleOf(i, name), 1L, Long::sum);
+        JPanel rolesRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0)); rolesRow.setOpaque(false);
+        rolesRow.setAlignmentX(LEFT_ALIGNMENT); rolesRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 24));
+        roles.forEach((r, c) -> {
+            JLabel pill = new JLabel(r + "  ·  " + c); pill.setFont(FONT_LABEL); pill.setOpaque(true);
+            pill.setForeground(accent()); pill.setBackground(surface2()); pill.setBorder(new EmptyBorder(3,9,3,9));
+            rolesRow.add(pill);
+        });
+        tb.add(rolesRow); tb.add(vgap(10));
+
+        // Μικρα στατιστικα
+        double avg = works.stream().mapToInt(MediaItem::getRating).filter(r -> r > 0).average().orElse(0);
+        long favs = works.stream().filter(MediaItem::isFavorite).count();
+        long done = works.stream().filter(i -> "completed".equals(i.getStatusKey())).count();
+        IntSummaryStatistics yrs = works.stream().mapToInt(MediaItem::getYear).filter(y -> y > 0).summaryStatistics();
+        List<String> st = new ArrayList<>();
+        st.add(works.size() + (works.size() == 1 ? " καταχωρηση" : " καταχωρησεις"));
+        if (avg > 0) st.add("Μ.Ο. " + String.format("%.1f", avg) + " ★");
+        if (favs > 0) st.add(favs + (favs == 1 ? " αγαπημενο" : " αγαπημενα"));
+        if (done > 0) st.add(done + (done == 1 ? " ολοκληρωμενο" : " ολοκληρωμενα"));
+        if (yrs.getCount() > 0) st.add(yrs.getMin() == yrs.getMax() ? String.valueOf(yrs.getMin()) : yrs.getMin() + "–" + yrs.getMax());
+        JLabel statsLbl = new JLabel("<html><div style='width:360px'>" + st.stream().map(x -> "<nobr>" + htmlEsc(x) + "</nobr>").collect(Collectors.joining(" &nbsp;·&nbsp; ")) + "</div></html>");
+        statsLbl.setFont(FONT_SYM); statsLbl.setForeground(txtMuted()); statsLbl.setAlignmentX(LEFT_ALIGNMENT);
+        tb.add(statsLbl); tb.add(vgap(12));
+
+        // Κουμπια φωτογραφιας
+        JPanel photoBtns = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0)); photoBtns.setOpaque(false);
+        photoBtns.setAlignmentX(LEFT_ALIGNMENT); photoBtns.setMaximumSize(new Dimension(Integer.MAX_VALUE, 30));
+        JButton pickPhoto = smallBtn(people.hasPhoto(name) ? "Αλλαγη φωτογραφιας..." : "Προσθηκη φωτογραφιας...");
+        JButton removePhoto = smallBtn("Αφαιρεση");
+        removePhoto.setVisible(people.hasPhoto(name));
+        Runnable afterPhotoChange = () -> {
+            people.save();
+            avatar.setIcon(avatarIcon(name, 112));
+            pickPhoto.setText(people.hasPhoto(name) ? "Αλλαγη φωτογραφιας..." : "Προσθηκη φωτογραφιας...");
+            removePhoto.setVisible(people.hasPhoto(name));
+            refreshList();   // ωστε να φανουν τα μικρα avatars στις καρτες
+        };
+        Runnable choosePhoto = () -> {
+            String path = chooseImageFile();
+            if (path == null) return;
+            people.getOrCreate(name).setPhotoPath(imageStore.persist(path));
+            afterPhotoChange.run();
+        };
+        pickPhoto.addActionListener(e -> choosePhoto.run());
+        removePhoto.addActionListener(e -> { PersonStore.Person p = people.get(name); if (p != null) p.setPhotoPath(""); afterPhotoChange.run(); });
+        avatar.addMouseListener(new MouseAdapter(){ @Override public void mouseClicked(MouseEvent e){ choosePhoto.run(); } });
+        photoBtns.add(pickPhoto); photoBtns.add(removePhoto);
+        tb.add(photoBtns);
+        header.add(tb, BorderLayout.CENTER);
+        root.add(header); root.add(vgap(20)); root.add(viewDivider()); root.add(vgap(14));
+
+        // ── Σημειωσεις / βιογραφικο (αποθηκευονται στο κλεισιμο) ──
+        JLabel bh = new JLabel("ΣΗΜΕΙΩΣΕΙΣ / ΒΙΟΓΡΑΦΙΚΟ"); bh.setFont(FONT_LABEL); bh.setForeground(txtMuted()); bh.setAlignmentX(LEFT_ALIGNMENT);
+        root.add(bh); root.add(vgap(6));
+        PersonStore.Person existing = people.get(name);
+        JTextArea bio = new JTextArea(existing == null ? "" : existing.getBio(), 3, 20);
+        bio.setLineWrap(true); bio.setWrapStyleWord(true); bio.setFont(FONT_BODY);
+        bio.setBackground(surface2()); bio.setForeground(txt()); bio.setCaretColor(txt()); bio.setBorder(new EmptyBorder(8,10,8,10));
+        JScrollPane bioSp = new JScrollPane(bio); bioSp.setBorder(new LineBorder(border(),1,true));
+        bioSp.setAlignmentX(LEFT_ALIGNMENT); bioSp.setMaximumSize(new Dimension(Integer.MAX_VALUE, 90));
+        bioSp.setPreferredSize(new Dimension(520, 80)); bioSp.getViewport().setBackground(surface2());
+        root.add(bioSp); root.add(vgap(20));
+        Runnable saveBio = () -> {
+            String b = bio.getText().trim();
+            PersonStore.Person p = people.get(name);
+            String old = p == null ? "" : p.getBio();
+            if (!b.equals(old)) { people.getOrCreate(name).setBio(b); people.save(); }
+        };
+
+        // ── Καταχωρησεις ──
+        JLabel wh = new JLabel("ΚΑΤΑΧΩΡΗΣΕΙΣ (" + works.size() + ")"); wh.setFont(FONT_LABEL); wh.setForeground(txtMuted()); wh.setAlignmentX(LEFT_ALIGNMENT);
+        root.add(wh); root.add(vgap(8));
+        if (works.isEmpty()) {
+            JLabel none = new JLabel("Δεν υπαρχουν καταχωρησεις με αυτο το ονομα.");
+            none.setFont(FONT_BODY); none.setForeground(txtMuted()); none.setAlignmentX(LEFT_ALIGNMENT);
+            root.add(none);
+        }
+        for (MediaItem it : works) {
+            root.add(personWorkRow(it, roleOf(it, name), () -> { saveBio.run(); dlg.dispose(); openViewDialog(it); }));
+            root.add(vgap(8));
+        }
+        root.add(vgap(16));
+
+        // ── Κουμπια ──
+        JPanel btnRow = new JPanel(new FlowLayout(FlowLayout.RIGHT,8,0)); btnRow.setOpaque(false);
+        btnRow.setAlignmentX(LEFT_ALIGNMENT); btnRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 44));
+        JButton closeB = smallBtn("Κλεισιμο");
+        closeB.addActionListener(e -> { saveBio.run(); dlg.dispose(); });
+        JButton showB = new JButton("Εμφανιση στη συλλογη"); showB.setFont(new Font("Segoe UI",Font.BOLD,12));
+        showB.setBackground(accent()); showB.setForeground(Color.WHITE); showB.setBorderPainted(false); showB.setFocusPainted(false);
+        showB.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        showB.addActionListener(e -> { saveBio.run(); dlg.dispose(); searchForPerson(name); });
+        btnRow.add(closeB); btnRow.add(showB);
+        root.add(btnRow);
+
+        dlg.addWindowListener(new WindowAdapter(){ @Override public void windowClosing(WindowEvent e){ saveBio.run(); } });
+        JScrollPane sp = new JScrollPane(root, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        sp.setBorder(BorderFactory.createEmptyBorder()); sp.setBackground(surface());
+        sp.getVerticalScrollBar().setUnitIncrement(48);
+        sp.getViewport().setBackground(surface());
+        dlg.setContentPane(sp);
+        dlg.setSize(640, Math.min(760, 430 + works.size() * 74));
+        dlg.setLocationRelativeTo(this); dlg.setVisible(true);
+    }
+
+    // Μια γραμμη στη λιστα του προφιλ: εξωφυλλο, τιτλος · ετος, τυπος · ρολος · κατασταση, αστερια.
+    private JPanel personWorkRow(MediaItem item, String role, Runnable onClick) {
+        Color col = typeCol(item);
+        HoverCard row = new HoverCard(); row.setLayout(new BorderLayout(12,0)); row.setAlignmentX(LEFT_ALIGNMENT);
+        row.setBorder(new CompoundBorder(new LineBorder(border(),1,true), new EmptyBorder(8,10,8,12)));
+        row.setMaximumSize(new Dimension(Integer.MAX_VALUE, 68));
+
+        ImageIcon thumb = imageStore.loadThumb(item.getImagePath(), 36, 50);
+        JLabel ic;
+        if (thumb != null) ic = new JLabel(thumb);
+        else {
+            ic = new JLabel(typeLabel(item).substring(0,1), SwingConstants.CENTER);
+            ic.setFont(new Font("Segoe UI",Font.BOLD,14)); ic.setForeground(col);
+            ic.setOpaque(true); ic.setBackground(typeBg(item));
+        }
+        ic.setPreferredSize(new Dimension(36, 50));
+        row.add(ic, BorderLayout.WEST);
+
+        JPanel mid = new JPanel(); mid.setOpaque(false); mid.setLayout(new BoxLayout(mid, BoxLayout.Y_AXIS));
+        JLabel t = new JLabel("<html><b>" + htmlEsc(item.getTitle()) + "</b>&nbsp;&nbsp;<span style='color:"
+                + hex(txtMuted()) + "'>" + item.getYear() + "</span></html>");
+        t.setFont(FONT_CARD); t.setForeground(txt());
+        StringBuilder sub = new StringBuilder("<html><span style='color:" + hex(col) + "'>" + htmlEsc(typeLabel(item)) + "</span>");
+        sub.append("&nbsp;&nbsp;·&nbsp;&nbsp;").append(htmlEsc(role));
+        if (!item.getGenre().isEmpty()) sub.append("&nbsp;&nbsp;·&nbsp;&nbsp;").append(htmlEsc(item.getGenre()));
+        if (!item.getStatusKey().isEmpty())
+            sub.append("&nbsp;&nbsp;·&nbsp;&nbsp;<span style='color:").append(hex(statusColor(item.getStatusKey())))
+                    .append("'>").append(htmlEsc(statusLabel(item.getStatusKey()))).append("</span>");
+        sub.append("</html>");
+        JLabel s2 = new JLabel(sub.toString()); s2.setFont(FONT_SMALL); s2.setForeground(txtMuted());
+        mid.add(Box.createVerticalGlue()); mid.add(t); mid.add(vgap(4)); mid.add(s2); mid.add(Box.createVerticalGlue());
+        row.add(mid, BorderLayout.CENTER);
+
+        JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 14)); right.setOpaque(false);
+        if (item.isFavorite()) right.add(new JLabel(new GlyphIcon(GlyphIcon.Kind.HEART, new Color(229,73,109), 14, 14)));
+        if (item.getRating() > 0) {
+            JLabel stars = new JLabel(starsStr(item.getRating())); stars.setFont(FONT_SYM); stars.setForeground(starOn());
+            right.add(stars);
+        }
+        row.add(right, BorderLayout.EAST);
+
+        row.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        row.setToolTipText("Κλικ για προβολη");
+        row.addMouseListener(new MouseAdapter(){ @Override public void mouseClicked(MouseEvent e){ onClick.run(); } });
+        return row;
     }
 
     private void openEditDialog(MediaItem item) {
@@ -934,7 +1387,7 @@ public class Main extends JFrame {
         preview.setPreferredSize(new Dimension(50, 64));
         preview.setHorizontalAlignment(SwingConstants.CENTER);
         Runnable refreshPreview = () -> {
-            ImageIcon ic = loadThumb(editImg[0], 46, 60);
+            ImageIcon ic = imageStore.loadThumb(editImg[0], 46, 60);
             if (ic != null) { preview.setIcon(ic); preview.setText(""); }
             else { preview.setIcon(null); preview.setText("Καμια"); preview.setFont(FONT_SMALL); preview.setForeground(txtMuted()); }
         };
@@ -993,9 +1446,13 @@ public class Main extends JFrame {
                 if (nt.isEmpty()||ng.isEmpty()||ne1.isEmpty()||ne2.isEmpty()) {
                     showToast("Ολα τα πεδια ειναι υποχρεωτικα!", false); return;
                 }
+                // Validation ΠΡΙΝ απο οποιαδηποτε αλλαγη — αλλιως ενα λαθος στις σεζον/σελιδες
+                // αφηνε την καταχωρηση μισο-ενημερωμενη (τιτλος αλλαγμενος, σεζον οχι).
+                if (item instanceof Series) Integer.parseInt(ne1);
+                if (item instanceof Book)   Integer.parseInt(ne2);
                 pushUndo();
                 item.setTitle(nt); item.setYear(ny); item.setGenre(ng); item.setRating(eRating.getRating());
-                item.setImagePath(persistImage(editImg[0]));
+                item.setImagePath(imageStore.persist(editImg[0]));
                 item.setNotes(eNotes.getText().trim());
                 item.setStatusKey(statusKeyFromLabel((String) eStatus.getSelectedItem()));
                 item.setFavorite(eFav.isSelected());
@@ -1051,17 +1508,18 @@ public class Main extends JFrame {
                 .filter(i -> !filterFavorite || i.isFavorite())
                 .filter(i -> i.getRating() >= filterMinRating)
                 .filter(i -> filterStatus.isEmpty() || filterStatus.equals(i.getStatusKey()))
+                .filter(i -> filterPerson.isEmpty() || roleOf(i, filterPerson) != null)
                 .filter(i -> {
                     if (searchQuery.isEmpty()) return true;
-                    String q = searchQuery.toLowerCase();
-                    boolean baseMatch = i.getTitle().toLowerCase().contains(q)
-                            || i.getGenre().toLowerCase().contains(q)
-                            || i.getNotes().toLowerCase().contains(q)
-                            || i.getTags().stream().anyMatch(t -> t.toLowerCase().contains(q));
-                    if (i instanceof Movie m) return baseMatch || m.getDirector().toLowerCase().contains(q) || m.getActors().toLowerCase().contains(q);
-                    if (i instanceof Series s) return baseMatch || s.getActors().toLowerCase().contains(q);
-                    if (i instanceof Book b) return baseMatch || b.getAuthor().toLowerCase().contains(q);
-                    if (i instanceof VideoGame g) return baseMatch || g.getDeveloper().toLowerCase().contains(q) || g.getPlatform().toLowerCase().contains(q);
+                    String q = norm(searchQuery);
+                    boolean baseMatch = norm(i.getTitle()).contains(q)
+                            || norm(i.getGenre()).contains(q)
+                            || norm(i.getNotes()).contains(q)
+                            || i.getTags().stream().anyMatch(t -> norm(t).contains(q));
+                    if (i instanceof Movie m) return baseMatch || norm(m.getDirector()).contains(q) || norm(m.getActors()).contains(q);
+                    if (i instanceof Series s) return baseMatch || norm(s.getActors()).contains(q);
+                    if (i instanceof Book b) return baseMatch || norm(b.getAuthor()).contains(q);
+                    if (i instanceof VideoGame g) return baseMatch || norm(g.getDeveloper()).contains(q) || norm(g.getPlatform()).contains(q);
                     return baseMatch;
                 })
                 .sorted(comparator())
@@ -1069,13 +1527,23 @@ public class Main extends JFrame {
 
         listPanel.removeAll();
         if (filtered.isEmpty()) {
-            JPanel empty = new JPanel(new BorderLayout()); empty.setOpaque(false); empty.setBorder(new EmptyBorder(60,0,0,0));
-            JLabel lbl = new JLabel(collection.isEmpty() ? "Δεν εχεις προσθεσει κατι ακομα" : "Δεν βρεθηκαν αποτελεσματα", SwingConstants.CENTER);
-            lbl.setFont(FONT_BODY); lbl.setForeground(txtMuted()); empty.add(lbl, BorderLayout.CENTER); listPanel.add(empty);
+            JPanel empty = new JPanel(new BorderLayout()); empty.setOpaque(false); empty.setBorder(new EmptyBorder(64,0,0,0));
+            JPanel inner = new JPanel(); inner.setOpaque(false); inner.setLayout(new BoxLayout(inner, BoxLayout.Y_AXIS));
+            JLabel icon = new JLabel(new GlyphIcon(GlyphIcon.Kind.NOTE, txtMuted(), 36, 36));
+            icon.setAlignmentX(Component.CENTER_ALIGNMENT);
+            JLabel lbl = new JLabel(collection.isEmpty() ? "Δεν εχεις προσθεσει κατι ακομα" : "Δεν βρεθηκαν αποτελεσματα");
+            lbl.setFont(FONT_BODY); lbl.setForeground(txtMuted()); lbl.setAlignmentX(Component.CENTER_ALIGNMENT);
+            JLabel sub = new JLabel(collection.isEmpty() ? "Πατα «+ Προσθηκη» για να ξεκινησεις τη συλλογη σου" : "Δοκιμασε διαφορετικα φιλτρα ή αναζητηση");
+            sub.setFont(FONT_SMALL); sub.setForeground(txtMuted()); sub.setAlignmentX(Component.CENTER_ALIGNMENT);
+            inner.add(icon); inner.add(Box.createRigidArea(new Dimension(0,10)));
+            inner.add(lbl); inner.add(Box.createRigidArea(new Dimension(0,4))); inner.add(sub);
+            empty.add(inner, BorderLayout.CENTER);
+            listPanel.add(empty);
         } else {
-            for (MediaItem item : filtered) { listPanel.add(makeCard(item)); listPanel.add(vgap(8)); }
+            for (MediaItem item : filtered) { listPanel.add(makeCard(item)); listPanel.add(vgap(10)); }
         }
         countLabel.setText(filtered.size() + " αποτελεσματα");
+        updatePersonBar();
         listPanel.revalidate(); listPanel.repaint();
         if (tabs != null && statsPanel != null && tabs.getSelectedIndex()==1) refreshStats();
     }
@@ -1100,34 +1568,79 @@ public class Main extends JFrame {
         };
     }
 
+    // Χτιζει τη γραμμη λεπτομερειων της καρτας (Σκηνοθετης/Ηθοποιοι/Συγγραφεας/Developer κλπ),
+    // με τα ονοματα ατομων ως clickable links (βλ. personLink / searchForPerson).
+    private JPanel buildDetailRow(MediaItem item) {
+        JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0)); row.setOpaque(false);
+        if (item instanceof Movie m) {
+            addFieldLabel(row, "Σκηνοθετης:");
+            addPersonNames(row, m.getDirector());
+            addSep(row);
+            addFieldLabel(row, "Ηθοποιοι:");
+            addPersonNames(row, m.getActors());
+        } else if (item instanceof Series s) {
+            addFieldLabel(row, "Σεζον: " + s.getSeasons());
+            addSep(row);
+            addFieldLabel(row, "Ηθοποιοι:");
+            addPersonNames(row, s.getActors());
+        } else if (item instanceof Book b) {
+            addFieldLabel(row, "Συγγραφεας:");
+            addPersonNames(row, b.getAuthor());
+            addSep(row);
+            addFieldLabel(row, "Σελιδες: " + b.getPages());
+        } else if (item instanceof VideoGame g) {
+            addFieldLabel(row, "Developer:");
+            addPersonNames(row, g.getDeveloper());
+            addSep(row);
+            addFieldLabel(row, "Platform: " + g.getPlatform());
+            if (g.hasPlatinum()) {
+                addSep(row);
+                addFieldLabel(row, "🏆 Platinum: Ναι (" + g.getPlatinumDate() + ")");
+            }
+        }
+        return row;
+    }
+    private void addFieldLabel(JPanel row, String text) {
+        JLabel l = new JLabel(text); l.setFont(FONT_SMALL); l.setForeground(txtMuted()); row.add(l);
+    }
+    private void addSep(JPanel row) {
+        JLabel l = new JLabel("  |  "); l.setFont(FONT_SMALL); l.setForeground(txtMuted()); row.add(l);
+    }
+    private void addPersonNames(JPanel row, String csv) {
+        if (csv == null || csv.trim().isEmpty()) return;
+        String[] parts = csv.split(",");
+        for (int i = 0; i < parts.length; i++) {
+            String name = parts[i].trim();
+            if (name.isEmpty()) continue;
+            row.add(personLink(name, null, FONT_SMALL));
+            if (i < parts.length - 1) {
+                JLabel comma = new JLabel(", "); comma.setFont(FONT_SMALL); comma.setForeground(txtMuted()); row.add(comma);
+            }
+        }
+    }
+
     private JPanel makeCard(MediaItem item) {
         Color col   = typeCol(item); Color colBg = typeBg(item); String tStr = typeLabel(item);
-        String detail, dateInfo="";
+        String dateInfo="";
         if (item instanceof Movie m) {
-            detail="Σκηνοθετης: "+m.getDirector()+"  |  Ηθοποιοι: "+m.getActors();
             if (!m.getWatchDate().isEmpty()) dateInfo="Παρακολ.: "+m.getWatchDate();
         } else if (item instanceof Series s) {
-            detail="Σεζον: "+s.getSeasons()+"  |  Ηθοποιοι: "+s.getActors();
             if (!s.getStartDate().isEmpty()||!s.getEndDate().isEmpty())
                 dateInfo="Παρακολ.: "+(s.getStartDate().isEmpty()?"-":s.getStartDate())+" -> "+(s.getEndDate().isEmpty()?"σε εξελιξη":s.getEndDate());
         } else if (item instanceof Book b) {
-            detail="Συγγραφεας: "+b.getAuthor()+"  |  Σελιδες: "+b.getPages();
             if (!b.getStartDate().isEmpty()||!b.getEndDate().isEmpty())
                 dateInfo="Αναγνωση: "+(b.getStartDate().isEmpty()?"-":b.getStartDate())+" -> "+(b.getEndDate().isEmpty()?"σε εξελιξη":b.getEndDate());
-        } else {
-            VideoGame g=(VideoGame)item;
-            detail="Developer: "+g.getDeveloper()+"  |  Platform: "+g.getPlatform();
-            if (g.hasPlatinum()) detail += "  |  🏆 Platinum: Ναι (" + g.getPlatinumDate() + ")";
+        } else if (item instanceof VideoGame g) {
             if (!g.getStartDate().isEmpty()||!g.getEndDate().isEmpty())
                 dateInfo="Παιξιμο: "+(g.getStartDate().isEmpty()?"-":g.getStartDate())+" -> "+(g.getEndDate().isEmpty()?"σε εξελιξη":g.getEndDate());
         }
 
-        HoverCard card = new HoverCard(); card.setAlignmentX(LEFT_ALIGNMENT); card.setLayout(new BorderLayout(10,0));
-        card.setBorder(new CompoundBorder(new LineBorder(border(),1,true), new EmptyBorder(12,14,12,14)));
+        HoverCard card = new HoverCard(); card.setAlignmentX(LEFT_ALIGNMENT); card.setLayout(new BorderLayout(12,0));
+        card.setBorder(new CompoundBorder(new LineBorder(border(),1,true), new EmptyBorder(14,16,14,16)));
         boolean hasMeta = !dateInfo.isEmpty() || !item.getStatusKey().isEmpty();
         boolean hasTags = item.getTags() != null && !item.getTags().isEmpty();
-        int cardH = 84 + (hasMeta?18:0) + (hasTags?18:0);
-        if (!item.getImagePath().isEmpty()) cardH = Math.max(cardH, 92);
+        int cardH = 88 + (hasMeta?18:0) + (hasTags?18:0);
+        if (!item.getImagePath().isEmpty()) cardH = Math.max(cardH, 96);
         card.setMaximumSize(new Dimension(Integer.MAX_VALUE, cardH));
 
         JPanel stripe = new JPanel() {
@@ -1139,7 +1652,7 @@ public class Main extends JFrame {
         };
         stripe.setOpaque(false); stripe.setPreferredSize(new Dimension(5,0)); card.add(stripe, BorderLayout.WEST);
 
-        ImageIcon thumb = loadThumb(item.getImagePath(), 42, 56);
+        ImageIcon thumb = imageStore.loadThumb(item.getImagePath(), 42, 56);
         JLabel icLbl;
         if (thumb != null) {
             icLbl = new JLabel(thumb);
@@ -1166,8 +1679,7 @@ public class Main extends JFrame {
         }
         info.add(row1);
 
-        JPanel row2=new JPanel(new FlowLayout(FlowLayout.LEFT,4,0)); row2.setOpaque(false);
-        JLabel dl=new JLabel(detail); dl.setFont(FONT_SMALL); dl.setForeground(txtMuted()); row2.add(dl); info.add(row2);
+        info.add(buildDetailRow(item));   // Σκηνοθετης/Ηθοποιοι/Συγγραφεας/Developer -- ονοματα clickable για αναζητηση
 
         if (hasMeta) {
             JPanel row3=new JPanel(new FlowLayout(FlowLayout.LEFT,6,0)); row3.setOpaque(false);
@@ -1310,6 +1822,35 @@ public class Main extends JFrame {
         extraStats.add(genreLbl); extraStats.add(platLbl); extraStats.add(cyLbl);
         statsPanel.add(extraStats); statsPanel.add(vgap(20));
 
+        // Donut chart: οπτικη περιληψη της κατανομης ανα τυπο (με ζωντανο sweep-in animation)
+        DonutChart donut = new DonutChart();
+        donut.setCenterTextColor(txt());
+        donut.setPreferredSize(new Dimension(150, 150));
+        donut.setMaximumSize(new Dimension(150, 150));
+        List<DonutChart.Slice> donutSlices = new ArrayList<>();
+        if (movies > 0) donutSlices.add(new DonutChart.Slice("Ταινιες", movies, movieCol()));
+        if (series > 0) donutSlices.add(new DonutChart.Slice("Σειρες", series, seriesCol()));
+        if (books  > 0) donutSlices.add(new DonutChart.Slice("Βιβλια", books, bookCol()));
+        if (games  > 0) donutSlices.add(new DonutChart.Slice("Games", games, gameCol()));
+        donut.setData(donutSlices);
+
+        JPanel donutLegend = new JPanel();
+        donutLegend.setOpaque(false);
+        donutLegend.setLayout(new BoxLayout(donutLegend, BoxLayout.Y_AXIS));
+        for (DonutChart.Slice sl : donutSlices) {
+            String hex = String.format("#%02x%02x%02x", sl.color.getRed(), sl.color.getGreen(), sl.color.getBlue());
+            JLabel legLbl = new JLabel("<html><font color='" + hex + "'>&#9679;</font>&nbsp;&nbsp;" + sl.label + ": " + (int) sl.value + "</html>");
+            legLbl.setFont(FONT_SMALL); legLbl.setForeground(txtMuted());
+            legLbl.setAlignmentX(LEFT_ALIGNMENT);
+            donutLegend.add(legLbl); donutLegend.add(Box.createRigidArea(new Dimension(0, 6)));
+        }
+
+        JPanel donutRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 24, 0));
+        donutRow.setOpaque(false); donutRow.setAlignmentX(LEFT_ALIGNMENT);
+        donutRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 170));
+        donutRow.add(donut); donutRow.add(donutLegend);
+        statsPanel.add(donutRow); statsPanel.add(vgap(20));
+
         // Κατανομη ανα τυπο
         JLabel ct=new JLabel("Κατανομη ανα τυπο");
         ct.setFont(new Font("Segoe UI",Font.BOLD,14)); ct.setForeground(txt()); ct.setAlignmentX(LEFT_ALIGNMENT);
@@ -1414,7 +1955,7 @@ public class Main extends JFrame {
         h.append(".item .t{font-weight:700;font-size:15px;} .meta{color:#777;font-size:13px;margin:2px 0;}");
         h.append(".stars{color:#eab308;} .pill{display:inline-block;color:#fff;border-radius:10px;padding:1px 8px;font-size:11px;}");
         h.append(".tag{display:inline-block;background:#eef;color:#0b8286;border-radius:8px;padding:1px 7px;font-size:11px;margin-right:4px;}");
-        h.append(".fav{color:#e5496d;} .getNotes(){margin-top:6px;padding:8px 10px;background:#faf9f6;border-left:3px solid #0b8286;white-space:pre-wrap;font-size:13px;}");
+        h.append(".fav{color:#e5496d;} .notes{margin-top:6px;padding:8px 10px;background:#faf9f6;border-left:3px solid #0b8286;white-space:pre-wrap;font-size:13px;}");
         h.append("</style></head><body><div class='wrap'>");
         h.append("<h1>MediaHub — Η συλλογη μου</h1>");
         h.append("<div class='sub'>Δημιουργηθηκε: ").append(now).append("</div>");
@@ -1545,137 +2086,18 @@ public class Main extends JFrame {
         } catch (Exception ex) { showToast("Σφαλμα: "+ex.getMessage(), false); }
     }
 
-    // ── JSON (αυτονομο, χωρις εξωτερικες βιβλιοθηκες) ──────────────────────────
+    // ── JSON ─────────────────────────────────────────────────────────────────
+    // Η πραγματικη υλοποιηση (serialize/parse) μετακομισε στο ανεξαρτητο JsonCodec
+    // (χωρις εξαρτηση απο Swing). Εδω μενουν μονο λεπτα wrappers, ωστε το υπολοιπο
+    // του Main (autoLoad/quickSave/saveToFile/loadFromFile) να μη χρειαστει αλλαγη.
     private String collectionToJson() {
-        StringBuilder sb = new StringBuilder("[\n");
-        for (int i=0; i<collection.size(); i++) {
-            sb.append("  { ").append(itemJson(collection.get(i))).append(" }");
-            if (i < collection.size()-1) sb.append(",");
-            sb.append("\n");
-        }
-        sb.append("]\n");
-        return sb.toString();
-    }
-
-    private String itemJson(MediaItem i) {
-        StringBuilder b = new StringBuilder();
-        String type = i instanceof Movie ? "movie" : i instanceof Series ? "series"
-                                                     : i instanceof Book ? "book" : "game";
-        b.append(js("type", type)).append(", ");
-        b.append(js("title", i.getTitle())).append(", ");
-        b.append(jn("year", i.getYear())).append(", ");
-        b.append(js("genre", i.getGenre())).append(", ");
-        b.append(jn("rating", i.getRating())).append(", ");
-        if (i instanceof Movie m) {
-            b.append(js("director", m.getDirector())).append(", ");
-            b.append(js("actors", m.getActors())).append(", ");
-            b.append(js("watchDate", m.getWatchDate())).append(", ");
-        } else if (i instanceof Series s) {
-            b.append(jn("seasons", s.getSeasons())).append(", ");
-            b.append(js("actors", s.getActors())).append(", ");
-            b.append(js("startDate", s.getStartDate())).append(", ");
-            b.append(js("endDate", s.getEndDate())).append(", ");
-        } else if (i instanceof Book bk) {
-            b.append(js("author", bk.getAuthor())).append(", ");
-            b.append(jn("pages", bk.getPages())).append(", ");
-            b.append(js("publisher", bk.getPublisher())).append(", ");
-            b.append(js("startDate", bk.getStartDate())).append(", ");
-            b.append(js("endDate", bk.getEndDate())).append(", ");
-        } else {
-            VideoGame g=(VideoGame)i;
-            b.append(js("developer", g.getDeveloper())).append(", ");
-            b.append(js("platform", g.getPlatform())).append(", ");
-            b.append(js("startDate", g.getStartDate())).append(", ");
-            b.append(js("endDate", g.getEndDate())).append(", ");
-            b.append(jb("hasPlatinum", g.hasPlatinum())).append(", ");
-            b.append(js("platinumDate", g.getPlatinumDate())).append(", ");
-        }
-        b.append(js("imagePath", i.getImagePath())).append(", ");
-        b.append(js("notes", i.getNotes())).append(", ");
-        b.append(js("status", i.getStatusKey())).append(", ");
-        b.append(jb("favorite", i.isFavorite())).append(", ");
-        b.append(jl("added", i.getAdded())).append(", ");
-        b.append(ja("tags", i.getTags()));
-        return b.toString();
-    }
-    private String js(String k, String v){ return "\""+k+"\": \""+escapeJson(v)+"\""; }
-    private String jn(String k, int v){ return "\""+k+"\": "+v; }
-    private String jl(String k, long v){ return "\""+k+"\": "+v; }
-    private String jb(String k, boolean v){ return "\""+k+"\": "+v; }
-    private String ja(String k, List<String> list){
-        StringBuilder b=new StringBuilder("\""+k+"\": [");
-        for (int i=0;i<list.size();i++){ b.append("\"").append(escapeJson(list.get(i))).append("\""); if(i<list.size()-1) b.append(", "); }
-        b.append("]");
-        return b.toString();
-    }
-
-    private String escapeJson(String v) {
-        if (v == null) return "";
-        StringBuilder b = new StringBuilder();
-        for (int i=0; i<v.length(); i++) {
-            char c = v.charAt(i);
-            switch (c) {
-                case '"'  -> b.append("\\\"");
-                case '\\' -> b.append("\\\\");
-                case '\n' -> b.append("\\n");
-                case '\r' -> b.append("\\r");
-                case '\t' -> b.append("\\t");
-                default   -> { if (c < 0x20) b.append(String.format("\\u%04x",(int)c)); else b.append(c); }
-            }
-        }
-        return b.toString();
+        return JsonCodec.toJson(collection);
     }
 
     private int importJsonText(String text) {
-        int loaded = 0;
-        Object root = Json.parse(text);
-        if (root instanceof List<?> arr) {
-            for (Object o : arr) {
-                if (o instanceof Map<?,?> raw) {
-                    @SuppressWarnings("unchecked")
-                    MediaItem it = itemFromJson((Map<String,Object>) raw);
-                    if (it != null) { collection.add(it); loaded++; }
-                }
-            }
-        }
-        return loaded;
-    }
-
-    private MediaItem itemFromJson(Map<String,Object> m) {
-        String type = gs(m,"type");
-        String title=gs(m,"title"); int year=gi(m,"year"); String genre=gs(m,"genre");
-        MediaItem item;
-        switch (type) {
-            case "movie"  -> { Movie x=new Movie(title,year,genre,gs(m,"director"),gs(m,"actors")); x.setWatchDate(gs(m,"watchDate")); item=x; }
-            case "series" -> { Series x=new Series(title,year,genre,gi(m,"seasons"),gs(m,"actors")); x.setStartDate(gs(m,"startDate")); x.setEndDate(gs(m,"endDate")); item=x; }
-            case "book"   -> { Book x=new Book(title,year,genre,gs(m,"author"),gi(m,"pages")); x.setPublisher(gs(m,"publisher")); x.setStartDate(gs(m,"startDate")); x.setEndDate(gs(m,"endDate")); item=x; }
-            case "game"   -> { VideoGame x=new VideoGame(title,year,genre,gs(m,"developer"),gs(m,"platform")); x.setStartDate(gs(m,"startDate")); x.setEndDate(gs(m,"endDate")); x.setHasPlatinum(gb(m,"hasPlatinum")); x.setPlatinumDate(gs(m,"platinumDate")); item=x; }
-            default -> { return null; }
-        }
-        item.setRating(gi(m,"rating")); item.setImagePath(gs(m,"imagePath")); item.setNotes(gs(m,"notes"));
-        item.setStatusKey(gs(m,"status")); item.setFavorite(gb(m,"favorite")); item.setAdded(gL(m,"added")); item.setTags(gl(m,"tags"));
-        return item;
-    }
-    private static String gs(Map<String,Object> m, String k){ Object o=m.get(k); return o==null?"":o.toString(); }
-    private static int gi(Map<String,Object> m, String k){
-        Object o=m.get(k);
-        if (o instanceof Number n) return n.intValue();
-        try { return o==null?0:(int)Double.parseDouble(o.toString()); } catch (Exception e){ return 0; }
-    }
-    private static boolean gb(Map<String,Object> m, String k){
-        Object o=m.get(k);
-        return o instanceof Boolean b ? b : Boolean.parseBoolean(String.valueOf(o));
-    }
-    private static long gL(Map<String,Object> m, String k){
-        Object o=m.get(k);
-        if (o instanceof Number n) return n.longValue();
-        try { return o==null?0L:(long)Double.parseDouble(o.toString()); } catch (Exception e){ return 0L; }
-    }
-    private static List<String> gl(Map<String,Object> m, String k){
-        List<String> out=new ArrayList<>();
-        Object o=m.get(k);
-        if (o instanceof List<?> a) for (Object e : a) if (e!=null) out.add(e.toString());
-        return out;
+        List<MediaItem> items = JsonCodec.fromJson(text);
+        collection.addAll(items);
+        return items.size();
     }
 
     // ── CSV import (για παλια αρχεια / χειροκινητη εισαγωγη) ───────────────────
@@ -1696,93 +2118,25 @@ public class Main extends JFrame {
             String genre=p[3], e1=p[4], e2=p[5];
             int rating=Integer.parseInt(p[6].trim());
             String d1=p.length>7?p[7]:"", d2=p.length>8?p[8]:"";
-            MediaItem item;
-            switch (type) {
-                case "movie"  -> { Movie m=new Movie(title,year,genre,e1,e2); m.setWatchDate(d1); item=m; }
-                case "series" -> { Series s=new Series(title,year,genre,Integer.parseInt(e1.trim()),e2); s.setStartDate(d1); s.setEndDate(d2); item=s; }
-                case "book"   -> { Book b=new Book(title,year,genre,e1,Integer.parseInt(e2.trim())); b.setStartDate(d1); b.setEndDate(d2); item=b; }
-                case "game"   -> {
-                    VideoGame g=new VideoGame(title,year,genre,e1,e2); g.setStartDate(d1); g.setEndDate(d2);
-                    if (p.length > 9) g.setHasPlatinum(Boolean.parseBoolean(p[9]));
-                    if (p.length > 10) g.setPlatinumDate(p[10]);
-                    item=g;
-                }
-                default -> { return null; }
+
+            MediaItem item = MediaItemFactory.create(type, title, year, genre, e1, e2);
+            if (item == null) return null;
+            if (item instanceof Movie m) {
+                m.setWatchDate(d1);
+            } else if (item instanceof Series s) {
+                s.setStartDate(d1); s.setEndDate(d2);
+            } else if (item instanceof Book b) {
+                b.setStartDate(d1); b.setEndDate(d2);
+            } else if (item instanceof VideoGame g) {
+                g.setStartDate(d1); g.setEndDate(d2);
+                if (p.length > 9) g.setHasPlatinum(Boolean.parseBoolean(p[9]));
+                if (p.length > 10) g.setPlatinumDate(p[10]);
             }
             item.setRating(rating);
             if (p.length > 11) item.setImagePath(p[11]);
             if (p.length > 12) item.setNotes(decodeNotes(p[12]));
             return item;
         } catch (Exception ex) { return null; }
-    }
-
-    // Μικρος, αυτονομος JSON parser — object/array/string/number/bool/null.
-    static final class Json {
-        private final String s; private int i;
-        private Json(String s){ this.s=s; }
-        static Object parse(String s){ Json j=new Json(s); j.ws(); Object v=j.value(); return v; }
-        private void ws(){ while (i<s.length() && Character.isWhitespace(s.charAt(i))) i++; }
-        private Object value(){
-            char c=s.charAt(i);
-            return switch (c) {
-                case '{' -> obj();
-                case '[' -> arr();
-                case '"' -> str();
-                case 't' -> { i+=4; yield Boolean.TRUE; }
-                case 'f' -> { i+=5; yield Boolean.FALSE; }
-                case 'n' -> { i+=4; yield null; }
-                default  -> num();
-            };
-        }
-        private Map<String,Object> obj(){
-            Map<String,Object> m=new LinkedHashMap<>(); i++; ws();
-            if (s.charAt(i)=='}'){ i++; return m; }
-            while (true) {
-                ws(); String k=str(); ws(); i++; /* ':' */ ws();
-                m.put(k, value()); ws();
-                char c=s.charAt(i++);
-                if (c=='}') break;          // αλλιως ',' -> συνεχεια
-            }
-            return m;
-        }
-        private List<Object> arr(){
-            List<Object> a=new ArrayList<>(); i++; ws();
-            if (s.charAt(i)==']'){ i++; return a; }
-            while (true) {
-                ws(); a.add(value()); ws();
-                char c=s.charAt(i++);
-                if (c==']') break;
-            }
-            return a;
-        }
-        private String str(){
-            StringBuilder b=new StringBuilder(); i++; // ανοιγμα "
-            while (true) {
-                char c=s.charAt(i++);
-                if (c=='"') break;
-                if (c=='\\') {
-                    char e=s.charAt(i++);
-                    switch (e) {
-                        case '"' -> b.append('"');
-                        case '\\'-> b.append('\\');
-                        case '/' -> b.append('/');
-                        case 'n' -> b.append('\n');
-                        case 't' -> b.append('\t');
-                        case 'r' -> b.append('\r');
-                        case 'b' -> b.append('\b');
-                        case 'f' -> b.append('\f');
-                        case 'u' -> { b.append((char)Integer.parseInt(s.substring(i,i+4),16)); i+=4; }
-                        default  -> b.append(e);
-                    }
-                } else b.append(c);
-            }
-            return b.toString();
-        }
-        private Double num(){
-            int start=i;
-            while (i<s.length() && "+-0123456789.eE".indexOf(s.charAt(i))>=0) i++;
-            return Double.parseDouble(s.substring(start,i));
-        }
     }
 
     // Στιβαρό CSV Parsing που υποστηρίζει κείμενα με κόμματα (μέσα σε εισαγωγικά)
@@ -1855,7 +2209,7 @@ public class Main extends JFrame {
     // στιγμιοτυπο (snapshot) της συλλογης. Η αναιρεση επαναφερει το τελευταιο.
     private void pushUndo() {
         List<MediaItem> snap = new ArrayList<>();
-        for (MediaItem i : collection) snap.add(cloneItem(i));
+        for (MediaItem i : collection) snap.add(i.copy());
         undoStack.push(snap);
         while (undoStack.size() > 30) undoStack.removeLast();   // οριο ιστορικου
         updateUndoState();
@@ -1877,53 +2231,11 @@ public class Main extends JFrame {
         if (undoBtn != null) undoBtn.setEnabled(!undoStack.isEmpty());
     }
 
-    // Βαθυ αντιγραφο ενος στοιχειου (για το snapshot της αναιρεσης)
-    private MediaItem cloneItem(MediaItem i) {
-        MediaItem c;
-        if (i instanceof Movie m) {
-            c = new Movie(m.getTitle(), m.getYear(), m.getGenre(), m.getDirector(), m.getActors());
-        } else if (i instanceof Series s) {
-            Series x = new Series(s.getTitle(), s.getYear(), s.getGenre(), s.getSeasons(), s.getActors());
-            x.setStartDate(s.getStartDate()); x.setEndDate(s.getEndDate()); c = x;
-        } else if (i instanceof Book b) {
-            Book x = new Book(b.getTitle(), b.getYear(), b.getGenre(), b.getAuthor(), b.getPages());
-            x.setPublisher(b.getPublisher()); x.setStartDate(b.getStartDate()); x.setEndDate(b.getEndDate()); c = x;
-        } else {
-            VideoGame g = (VideoGame) i;
-            VideoGame x = new VideoGame(g.getTitle(), g.getYear(), g.getGenre(), g.getDeveloper(), g.getPlatform());
-            x.setStartDate(g.getStartDate()); x.setEndDate(g.getEndDate());
-            x.setHasPlatinum(g.hasPlatinum()); x.setPlatinumDate(g.getPlatinumDate()); c = x;
-        }
-        c.setRating(i.getRating()); c.setWatchDate(i.getWatchDate()); c.setImagePath(i.getImagePath()); c.setNotes(i.getNotes());
-        c.setStatusKey(i.getStatusKey()); c.setFavorite(i.isFavorite()); c.setTags(new ArrayList<>(i.getTags())); c.setAdded(i.getAdded());
-        return c;
-    }
+    // Το βαθυ αντιγραφο ενος στοιχειου (για το snapshot της αναιρεσης) γινεται πλεον
+    // με i.copy() -- καθε υποκλαση ξερει να αντιγραφει τον εαυτο της (MediaItem.java).
 
-    // ── Εικονες ───────────────────────────────────────────────────────────────
-    // Αντιγραφει μια εξωτερικη εικονα στον φακελο της εφαρμογης, ωστε να μην
-    // εξαρταται απο το πρωτοτυπο αρχειο. Επιστρεφει τη μονιμη διαδρομη.
-    // Αν ειναι ηδη δικο μας αντιγραφο ή κενη, την επιστρεφει ως εχει.
-    private String persistImage(String path) {
-        if (path == null || path.isEmpty()) return "";
-        try {
-            File src = new File(path);
-            if (!src.exists()) return path;   // δεν υπαρχει πια — κρατα ο,τι ειχαμε
-            File dirAbs = IMAGE_DIR.getAbsoluteFile();
-            File parent = src.getParentFile() == null ? null : src.getParentFile().getAbsoluteFile();
-            if (dirAbs.equals(parent)) return src.getAbsolutePath();   // ηδη δικο μας αντιγραφο
-            if (!IMAGE_DIR.exists()) IMAGE_DIR.mkdirs();
-            String name = src.getName();
-            int dot = name.lastIndexOf('.');
-            String ext = dot >= 0 ? name.substring(dot) : "";
-            String unique = "img_" + System.currentTimeMillis() + "_"
-                    + Math.abs(new java.util.Random().nextInt(100000)) + ext;
-            File dst = new File(IMAGE_DIR, unique);
-            Files.copy(src.toPath(), dst.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            return dst.getAbsolutePath();
-        } catch (Exception ex) {
-            return path;   // σε σφαλμα, κρατα την αρχικη διαδρομη
-        }
-    }
+    // -- Εικονες ---------------------------------------------------------------
+    // Η αποθηκευση/κλιμακωση/cache εικονων μετακομισε στο ImageStore (βλ. imageStore field).
 
     private String chooseImageFile() {
         JFileChooser fc = new JFileChooser();
@@ -1943,50 +2255,11 @@ public class Main extends JFrame {
         }
     }
 
-    // Φορτωνει εικονα σε «contain» μεγεθος (ολοκληρη ορατη, κρατα αναλογιες),
-    // με υψηλη ποιοτητα κλιμακωσης, για το παραθυρο μεγεθυνσης.
-    private ImageIcon loadFitted(String path, int maxW, int maxH) {
-        if (path == null || path.isEmpty()) return null;
-        try {
-            File f = new File(path);
-            if (!f.exists()) return null;
-            BufferedImage src = ImageIO.read(f);
-            if (src == null) return null;
-            double sc = Math.min((double) maxW / src.getWidth(), (double) maxH / src.getHeight());
-            if (sc > 1.6) sc = 1.6;   // ηπιο οριο μεγεθυνσης (αποφυγη pixelation)
-            int w = Math.max(1, (int) Math.round(src.getWidth()  * sc));
-            int h = Math.max(1, (int) Math.round(src.getHeight() * sc));
-            return new ImageIcon(highQualityScale(src, w, h));
-        } catch (Exception ex) { return null; }
-    }
-
-    // Κλιμακωση υψηλης ποιοτητας: προοδευτικη υποδιπλασιαση οταν σμικρυνουμε πολυ,
-    // με bicubic interpolation — δινει πιο ευκρινες αποτελεσμα απο μονη bilinear.
-    private BufferedImage highQualityScale(BufferedImage src, int tw, int th) {
-        int w = src.getWidth(), h = src.getHeight();
-        BufferedImage cur = src;
-        while (w > tw * 2 && h > th * 2) {
-            w = Math.max(tw, w / 2); h = Math.max(th, h / 2);
-            cur = scaleStep(cur, w, h);
-        }
-        return scaleStep(cur, tw, th);
-    }
-    private BufferedImage scaleStep(BufferedImage src, int w, int h) {
-        BufferedImage dst = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
-        Graphics2D g2 = dst.createGraphics();
-        g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
-        g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
-        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-        g2.drawImage(src, 0, 0, w, h, null);
-        g2.dispose();
-        return dst;
-    }
-
     // Παραθυρο μεγεθυνσης εικονας (κλικ ή Κλεισιμο για να κλεισει)
     private void showImageFull(String path, String titleText) {
         Dimension scr = Toolkit.getDefaultToolkit().getScreenSize();
         int mw = (int)(scr.width * 0.72), mh = (int)(scr.height * 0.82);
-        ImageIcon big = loadFitted(path, mw, mh);
+        ImageIcon big = imageStore.loadFitted(path, mw, mh);
         if (big == null) { showToast("Δεν φορτωθηκε η εικονα", false); return; }
         JDialog dlg = new JDialog(this, titleText == null ? "Εικονα" : titleText, true);
         JLabel pic = new JLabel(big); pic.setHorizontalAlignment(SwingConstants.CENTER);
@@ -1999,35 +2272,6 @@ public class Main extends JFrame {
         dlg.pack();
         dlg.setLocationRelativeTo(this);
         dlg.setVisible(true);
-    }
-
-    // Φορτωνει & κανει cache μια μικρογραφια (cover-fit, κρατα αναλογιες).
-    // Επιστρεφει null αν δεν υπαρχει/δεν διαβαζεται το αρχειο.
-    private ImageIcon loadThumb(String path, int w, int h) {
-        if (path == null || path.isEmpty()) return null;
-        String key = path + "@" + w + "x" + h;
-        if (thumbCache.containsKey(key)) return thumbCache.get(key);
-        ImageIcon result = null;
-        try {
-            File f = new File(path);
-            if (f.exists()) {
-                BufferedImage src = ImageIO.read(f);
-                if (src != null) {
-                    BufferedImage dst = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
-                    Graphics2D g2 = dst.createGraphics();
-                    g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-                    g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
-                    g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                    double sc = Math.max((double) w / src.getWidth(), (double) h / src.getHeight());
-                    int sw = (int) Math.round(src.getWidth() * sc), sh = (int) Math.round(src.getHeight() * sc);
-                    g2.drawImage(src, (w - sw) / 2, (h - sh) / 2, sw, sh, null);
-                    g2.dispose();
-                    result = new ImageIcon(dst);
-                }
-            }
-        } catch (Exception ignored) {}
-        thumbCache.put(key, result);
-        return result;
     }
 
     // ── Date picker ───────────────────────────────────────────────────────────
@@ -2092,10 +2336,24 @@ public class Main extends JFrame {
 
             rebuild();
         }
+        // Σημειωση: τα κουμπια εδω ζωγραφιζονται χειροκινητα (contentAreaFilled=false + δικο
+        // μας paintComponent), οπως και το smallBtn() πιο κατω -- οχι με το προεπιλεγμενο "γεμισμα"
+        // του Windows L&F (setContentAreaFilled(true)), το οποιο σε καποιες περιπτωσεις αγνοει το
+        // custom background/foreground χρωμα ενος μικρου JButton και εμφανιζει το κουμπι κενο.
         private JButton navBtn(String t) {
-            JButton b = new JButton(t); b.setFont(FONT_SMALL); b.setForeground(txt());
+            JButton b = new JButton(t){
+                @Override protected void paintComponent(Graphics g){
+                    Graphics2D g2=(Graphics2D)g.create();
+                    g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING,RenderingHints.VALUE_ANTIALIAS_ON);
+                    g2.setColor(getBackground());
+                    g2.fill(new RoundRectangle2D.Float(0,0,getWidth(),getHeight(),6,6));
+                    g2.dispose();
+                    super.paintComponent(g);
+                }
+            };
+            b.setFont(FONT_SMALL); b.setForeground(txt());
             b.setBackground(surface2()); b.setBorder(new EmptyBorder(3,8,3,8));
-            b.setFocusPainted(false); b.setContentAreaFilled(true); b.setOpaque(true);
+            b.setFocusPainted(false); b.setContentAreaFilled(false); b.setOpaque(false);
             b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             return b;
         }
@@ -2111,13 +2369,24 @@ public class Main extends JFrame {
             LocalDate todayD = LocalDate.now();
             for (int d=1; d<=days; d++) {
                 final LocalDate date = shown.atDay(d);
-                JButton b = new JButton(String.valueOf(d));
-                b.setFont(FONT_SMALL);
                 boolean isToday = date.equals(todayD);
-                b.setBackground(isToday ? accent() : surface2());
-                b.setForeground(isToday ? Color.WHITE : txt());
+                Color dayBg = isToday ? accent() : surface2();
+                Color dayFg = isToday ? Color.WHITE : txt();
+                JButton b = new JButton(String.valueOf(d)){
+                    @Override protected void paintComponent(Graphics g){
+                        Graphics2D g2=(Graphics2D)g.create();
+                        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING,RenderingHints.VALUE_ANTIALIAS_ON);
+                        g2.setColor(getBackground());
+                        g2.fill(new RoundRectangle2D.Float(1,1,getWidth()-2,getHeight()-2,8,8));
+                        g2.dispose();
+                        super.paintComponent(g);
+                    }
+                };
+                b.setFont(FONT_SMALL);
+                b.setBackground(dayBg);
+                b.setForeground(dayFg);
                 b.setBorder(new EmptyBorder(4,0,4,0)); b.setFocusPainted(false);
-                b.setContentAreaFilled(true); b.setOpaque(true);
+                b.setContentAreaFilled(false); b.setOpaque(false);
                 b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
                 b.addActionListener(e -> onPick.accept(date));
                 grid.add(b);
@@ -2130,6 +2399,11 @@ public class Main extends JFrame {
         SwingUtilities.invokeLater(()->{getContentPane().removeAll();buildUI();revalidate();repaint();});
     }
     private void showToast(String msg, boolean success) {
+        if (!isShowing()) {   // π.χ. απο το autoLoad, πριν εμφανιστει το παραθυρο -> δειξ' το λιγο αργοτερα
+            javax.swing.Timer later = new javax.swing.Timer(400, e -> { if (isShowing()) showToast(msg, success); });
+            later.setRepeats(false); later.start();
+            return;
+        }
         JWindow toast=new JWindow(this);
         JLabel lbl=new JLabel(msg,SwingConstants.CENTER); lbl.setFont(FONT_BODY); lbl.setForeground(Color.WHITE);
         lbl.setBackground(success?new Color(22,163,74):new Color(220,38,38)); lbl.setOpaque(true);
@@ -2361,25 +2635,52 @@ public class Main extends JFrame {
         }
     }
 
+    // Καρτα με ομαλο (animated) hover fade αντι για στιγμιαια αλλαγη χρωματος.
     static class HoverCard extends JPanel {
-        private float alpha=0f;
+        private float alpha = 0f;         // τρεχουσα ενταση hover (0..1)
+        private float targetAlpha = 0f;   // προς τα που κινειται (0 ή 1)
+        private javax.swing.Timer hoverTimer;
+
         HoverCard() {
             setOpaque(true);
             addMouseListener(new MouseAdapter(){
-                public void mouseEntered(MouseEvent e){alpha=1;repaint();}
-                public void mouseExited(MouseEvent e) {alpha=0;repaint();}
+                public void mouseEntered(MouseEvent e){ animateTo(1f); }
+                public void mouseExited(MouseEvent e) { animateTo(0f); }
             });
         }
+
+        private void animateTo(float target) {
+            targetAlpha = target;
+            if (hoverTimer != null && hoverTimer.isRunning()) return;   // ηδη τρεχει -- θα προσαρμοστει μονο του
+            hoverTimer = new javax.swing.Timer(12, e -> {
+                float step = 0.18f;
+                if (alpha < targetAlpha) alpha = Math.min(targetAlpha, alpha + step);
+                else if (alpha > targetAlpha) alpha = Math.max(targetAlpha, alpha - step);
+                repaint();
+                if (alpha == targetAlpha) ((javax.swing.Timer) e.getSource()).stop();
+            });
+            hoverTimer.start();
+        }
+
+        private static Color lerp(Color a, Color b, float t) {
+            int r  = (int) (a.getRed()   + (b.getRed()   - a.getRed())   * t);
+            int g2 = (int) (a.getGreen() + (b.getGreen() - a.getGreen()) * t);
+            int b2 = (int) (a.getBlue()  + (b.getBlue()  - a.getBlue())  * t);
+            return new Color(r, g2, b2);
+        }
+
         protected void paintComponent(Graphics g) {
-            setBackground(darkMode ? (alpha > 0 ? new Color(42, 42, 54) : new Color(28, 28, 36)) : (alpha > 0 ? new Color(245,244,241) : Color.WHITE));
+            Color rest  = darkMode ? new Color(28, 28, 36)  : Color.WHITE;
+            Color hover = darkMode ? new Color(42, 42, 54)  : new Color(245, 244, 241);
+            setBackground(lerp(rest, hover, alpha));
             super.paintComponent(g);
         }
     }
 
     static class ChipButton extends JButton {
         final String key; private boolean chipSelected;
-        ChipButton(String label, boolean sel) {
-            super(label); this.key=label; this.chipSelected=sel;
+        ChipButton(String label, String key, boolean sel) {
+            super(label); this.key=key; this.chipSelected=sel;
             setFont(FONT_BODY); setFocusPainted(false); setBorderPainted(false);
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)); setOpaque(true); updateStyle();
         }

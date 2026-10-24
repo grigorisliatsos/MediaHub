@@ -17,6 +17,13 @@ public class Movie extends MediaItem {
     @Override public String getType() { return "Ταινια"; }
 
     @Override
+    public MediaItem copy() {
+        Movie c = new Movie(getTitle(), getYear(), getGenre(), director, actors);
+        copyCommonFieldsTo(c);
+        return c;
+    }
+
+    @Override
     public String getInfo() {
         return "Ταινια: " + getTitle() + " | Ετος: " + getYear() + " | Ειδος: " + getGenre()
              + " | Σκηνοθετης: " + director + " | Ηθοποιοι: " + actors;

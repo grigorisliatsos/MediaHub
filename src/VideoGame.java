@@ -33,6 +33,15 @@ public class VideoGame extends MediaItem {
     @Override public String getType() { return "Game"; }
 
     @Override
+    public MediaItem copy() {
+        VideoGame c = new VideoGame(getTitle(), getYear(), getGenre(), developer, platform);
+        c.setStartDate(startDate); c.setEndDate(endDate);
+        c.setHasPlatinum(hasPlatinum); c.setPlatinumDate(platinumDate);
+        copyCommonFieldsTo(c);
+        return c;
+    }
+
+    @Override
     public String getInfo() {
         String platInfo = hasPlatinum ? " | Platinum: Ναι (" + platinumDate + ")" : "";
         return "Game: " + getTitle() + " | Ετος: " + getYear() + " | Ειδος: " + getGenre()

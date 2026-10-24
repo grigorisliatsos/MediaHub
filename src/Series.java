@@ -25,6 +25,14 @@ public class Series extends MediaItem {
     @Override public String getType() { return "Σειρα"; }
 
     @Override
+    public MediaItem copy() {
+        Series c = new Series(getTitle(), getYear(), getGenre(), seasons, actors);
+        c.setStartDate(startDate); c.setEndDate(endDate);
+        copyCommonFieldsTo(c);
+        return c;
+    }
+
+    @Override
     public String getInfo() {
         return "Σειρα: " + getTitle() + " | Ετος: " + getYear() + " | Ειδος: " + getGenre()
              + " | Σεζον: " + seasons + " | Ηθοποιοι: " + actors;

@@ -23,6 +23,21 @@ public abstract class MediaItem {
     public abstract String getInfo();
     public abstract String getType();
 
+    /** Επιστρέφει ένα ανεξάρτητο, βαθύ αντίγραφο αυτού του στοιχείου (π.χ. για undo). */
+    public abstract MediaItem copy();
+
+    /** Βοηθητική για τις υποκλάσεις: αντιγράφει τα κοινά (μη ειδικά ανά τύπο) πεδία σε ένα ήδη φτιαγμένο αντίγραφο. */
+    protected void copyCommonFieldsTo(MediaItem target) {
+        target.setRating(rating);
+        target.setWatchDate(watchDate);
+        target.setImagePath(imagePath);
+        target.setNotes(notes);
+        target.setStatusKey(getStatusKey());
+        target.setFavorite(favorite);
+        target.setTags(new ArrayList<>(tags));
+        target.setAdded(added);
+    }
+
     public String getTitle() { return title; }
     public void setTitle(String title) { this.title = title == null ? "" : title.trim(); }
 

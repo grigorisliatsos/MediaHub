@@ -29,6 +29,14 @@ public class Book extends MediaItem {
     @Override public String getType() { return "Βιβλιο"; }
 
     @Override
+    public MediaItem copy() {
+        Book c = new Book(getTitle(), getYear(), getGenre(), author, pages);
+        c.setPublisher(publisher); c.setStartDate(startDate); c.setEndDate(endDate);
+        copyCommonFieldsTo(c);
+        return c;
+    }
+
+    @Override
     public String getInfo() {
         return "Βιβλιο: " + getTitle() + " | Ετος: " + getYear() + " | Ειδος: " + getGenre()
                 + " | Συγγραφεας: " + author + " | Σελιδες: " + pages
