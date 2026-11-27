@@ -12,6 +12,30 @@ public abstract class MediaItem {
     private boolean favorite = false;
     private List<String> tags = new ArrayList<>();
     private long added = 0L;
+    private String id = UUID.randomUUID().toString();   // σταθερο αναγνωριστικο (για λιστες/κατατάξεις)
+    private List<LogEntry> watchLog = new ArrayList<>(); // επαναληψεις: ξαναειδα / ξαναδιαβασα / ξαναπαιξα
+    private List<String> quotes = new ArrayList<>();     // αγαπημενα αποσπασματα
+    private String franchise = "";                       // σειρα/franchise, π.χ. «Dune»
+    private double franchiseOrder = 0;                   // θεση μεσα στη σειρα (1, 2, 2.5 …)
+    private String format = "";                          // "" | physical | digital | streaming
+    private String whereToGet = "";                      // π.χ. Netflix, Kindle, Steam, ραφι σαλονιου
+    private String lentTo = "";                          // σε ποιον το δανεισα
+    private String lentDate = "";
+    private String externalId = "";                      // π.χ. tmdb:tv:1396 (για ελεγχο νεας σεζον)
+
+    /** Μια επανάληψη (ξαναπαρακολούθηση / ξαναδιάβασμα / ξαναπαίξιμο) με δική της βαθμολογία. */
+    public static final class LogEntry {
+        private String date; private int rating; private String note;
+        public LogEntry(String date, int rating, String note) {
+            this.date = date == null ? "" : date.trim();
+            this.rating = Math.max(0, Math.min(5, rating));
+            this.note = note == null ? "" : note.trim();
+        }
+        public String getDate() { return date; }
+        public int getRating() { return rating; }
+        public String getNote() { return note; }
+        public LogEntry copy() { return new LogEntry(date, rating, note); }
+    }
 
     public MediaItem(String title, int year, String genre) {
         setTitle(title);
@@ -36,6 +60,14 @@ public abstract class MediaItem {
         target.setFavorite(favorite);
         target.setTags(new ArrayList<>(tags));
         target.setAdded(added);
+        target.id = id;
+        target.watchLog = new ArrayList<>();
+        for (LogEntry e : watchLog) target.watchLog.add(e.copy());
+        target.quotes = new ArrayList<>(quotes);
+        target.franchise = franchise; target.franchiseOrder = franchiseOrder;
+        target.format = format; target.whereToGet = whereToGet;
+        target.lentTo = lentTo; target.lentDate = lentDate;
+        target.externalId = externalId;
     }
 
     public String getTitle() { return title; }
@@ -91,6 +123,54 @@ public abstract class MediaItem {
 
     public long getAdded() { return added; }
     public void setAdded(long added) { this.added = added; }
+
+    public String getId() { return id; }
+    public void setId(String id) { if (id != null && !id.isBlank()) this.id = id.trim(); }
+
+    public List<LogEntry> getWatchLog() { return new ArrayList<>(watchLog); }
+    public void setWatchLog(List<LogEntry> log) { this.watchLog = log == null ? new ArrayList<>() : new ArrayList<>(log); }
+
+    public List<String> getQuotes() { return new ArrayList<>(quotes); }
+    public void setQuotes(List<String> q) {
+        this.quotes = new ArrayList<>();
+        if (q != null) for (String s : q) if (s != null && !s.isBlank()) quotes.add(s.trim());
+    }
+
+    public String getFranchise() { return franchise; }
+    public void setFranchise(String f) { this.franchise = f == null ? "" : f.trim(); }
+    public double getFranchiseOrder() { return franchiseOrder; }
+    public void setFranchiseOrder(double o) { this.franchiseOrder = Math.max(0, o); }
+
+    public String getFormat() { return format; }
+    public void setFormat(String f) { this.format = f == null ? "" : f.trim(); }
+    public String getWhereToGet() { return whereToGet; }
+    public void setWhereToGet(String w) { this.whereToGet = w == null ? "" : w.trim(); }
+    public String getLentTo() { return lentTo; }
+    public void setLentTo(String l) { this.lentTo = l == null ? "" : l.trim(); }
+    public String getLentDate() { return lentDate; }
+    public void setLentDate(String d) { this.lentDate = d == null ? "" : d.trim(); }
+    public boolean isLent() { return !lentTo.isEmpty(); }
+
+    public String getExternalId() { return externalId; }
+    public void setExternalId(String e) { this.externalId = e == null ? "" : e.trim(); }
+
+    /** Πόσες φορές έχει ολοκληρωθεί συνολικά (η αρχική + οι επαναλήψεις). */
+    public int getTimesCompleted() { return ("completed".equals(getStatusKey()) ? 1 : 0) + watchLog.size(); }
+
+    /** Λεπτά για μία πλήρη «διαδρομή» (μια προβολή, μια ανάγνωση…). 0 αν δεν ξέρουμε. */
+    public int getMinutesPerRun() { return 0; }
+
+    /** Λεπτά της τρέχουσας (μισοτελειωμένης) διαδρομής, για ό,τι είναι σε εξέλιξη. */
+    public int getMinutesInProgress() { return 0; }
+
+    /** Αν ο χρόνος είναι εκτίμηση (π.χ. βιβλία: από τις σελίδες). */
+    public boolean isTimeEstimated() { return false; }
+
+    /** Προοδος 0..1 για τη μπαρα προοδου, ή -1 αν δεν εχει νοημα / δεν εχει οριστει. */
+    public double getProgressFraction() { return -1; }
+
+    /** Συντομη περιγραφη προοδου (π.χ. «σελ. 120/350»), ή "" αν δεν υπαρχει. */
+    public String getProgressLabel() { return ""; }
 
     @Override
     public String toString() {

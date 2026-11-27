@@ -1,14 +1,10 @@
 /**
  * Κατασκευάζει MediaItem από «γενικά» πεδία (τύπος + 2 ειδικά πεδία ως strings),
  * όπως έρχονται είτε από τη φόρμα προσθήκης (UI) είτε από μια γραμμή CSV.
- *
- * Πριν από αυτή την κλάση, η ίδια αντιστοίχιση τύπου -> constructor ήταν
- * αντιγραμμένη σε 3 σημεία μέσα στο Main (addItem, csvToItem, itemFromJson),
- * που σήμαινε ότι μια αλλαγή έπρεπε να γίνει σε 3 μέρη ταυτόχρονα.
+ * Η αντιστοίχιση τύπου -> constructor υπάρχει μόνο εδώ.
  *
  * Πετάει NumberFormatException αν το αριθμητικό πεδίο (σεζόν/σελίδες) δεν
- * είναι έγκυρος αριθμός — το ίδιο συμβόλαιο που είχε και ο αρχικός κώδικας,
- * ώστε το υπάρχον catch(NumberFormatException) στους callers να συνεχίσει να δουλεύει.
+ * είναι έγκυρος αριθμός· οι callers το πιάνουν και δείχνουν μήνυμα στον χρήστη.
  */
 public final class MediaItemFactory {
 
@@ -36,9 +32,9 @@ public final class MediaItemFactory {
     public static String normalize(String type) {
         if (type == null) return "";
         return switch (type) {
-            case "Ταινια", "movie" -> "movie";
-            case "Σειρα", "series" -> "series";
-            case "Βιβλιο", "book" -> "book";
+            case "Ταινία", "Ταινια", "movie" -> "movie";   // και η παλια μορφη χωρις τονο (παλια CSV)
+            case "Σειρά", "Σειρα", "series" -> "series";
+            case "Βιβλίο", "Βιβλιο", "book" -> "book";
             case "Video Game", "Game", "game" -> "game";
             default -> type;
         };

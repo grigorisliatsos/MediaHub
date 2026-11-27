@@ -5,6 +5,8 @@ public class VideoGame extends MediaItem {
     private String endDate = "";
     private boolean hasPlatinum = false;
     private String platinumDate = "";
+    private int progressPercent = 0;
+    private int hoursPlayed = 0;
 
     public VideoGame(String title, int year, String genre, String developer, String platform) {
         super(title, year, genre);
@@ -30,13 +32,24 @@ public class VideoGame extends MediaItem {
     public String getPlatinumDate() { return platinumDate; }
     public void setPlatinumDate(String platinumDate) { this.platinumDate = platinumDate == null ? "" : platinumDate.trim(); }
 
+    public int getProgressPercent() { return progressPercent; }
+    public void setProgressPercent(int p) { this.progressPercent = Math.max(0, Math.min(100, p)); }
+
+    @Override public double getProgressFraction() { return progressPercent <= 0 ? -1 : progressPercent / 100.0; }
+    @Override public String getProgressLabel() { return progressPercent <= 0 ? "" : progressPercent + "%"; }
+
+    public int getHoursPlayed() { return hoursPlayed; }
+    public void setHoursPlayed(int h) { this.hoursPlayed = Math.max(0, h); }
+    // Στα games οι ωρες ειναι οι συνολικες που επαιξες — τις μετραμε μια φορα, οχι ανα «διαδρομη»
+    @Override public int getMinutesPerRun() { return hoursPlayed * 60; }
+
     @Override public String getType() { return "Game"; }
 
     @Override
     public MediaItem copy() {
         VideoGame c = new VideoGame(getTitle(), getYear(), getGenre(), developer, platform);
         c.setStartDate(startDate); c.setEndDate(endDate);
-        c.setHasPlatinum(hasPlatinum); c.setPlatinumDate(platinumDate);
+        c.setHasPlatinum(hasPlatinum); c.setPlatinumDate(platinumDate); c.setProgressPercent(progressPercent); c.setHoursPlayed(hoursPlayed);
         copyCommonFieldsTo(c);
         return c;
     }
@@ -44,7 +57,7 @@ public class VideoGame extends MediaItem {
     @Override
     public String getInfo() {
         String platInfo = hasPlatinum ? " | Platinum: Ναι (" + platinumDate + ")" : "";
-        return "Game: " + getTitle() + " | Ετος: " + getYear() + " | Ειδος: " + getGenre()
+        return "Game: " + getTitle() + " | Έτος: " + getYear() + " | Είδος: " + getGenre()
                 + " | Developer: " + developer + " | Platform: " + platform + platInfo;
     }
 }

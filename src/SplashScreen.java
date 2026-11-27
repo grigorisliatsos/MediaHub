@@ -5,8 +5,8 @@ import java.awt.geom.*;
 /**
  * Σύντομη οθόνη εκκίνησης (JWindow) με το λογότυπο της εφαρμογής.
  * Εμφανίζεται πριν φτιαχτεί το κυρίως παράθυρο και κλείνει μόνη της μετά από
- * λίγα δευτερόλεπτα, με ένα απλό fade-in (Timer-driven). Δεν έχει καμία
- * εξάρτηση από το Main — μπορεί να αφαιρεθεί χωρίς να πειράξει τίποτα άλλο.
+ * λίγα δευτερόλεπτα, με ένα απλό fade-in (Timer-driven). Δεν εξαρτάται από
+ * το κυρίως παράθυρο.
  */
 public class SplashScreen extends JWindow {
 
@@ -33,28 +33,25 @@ public class SplashScreen extends JWindow {
                 Composite prevComposite = g2.getComposite();
                 g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, alpha));
 
-                // Λογοτυπο: κυκλος + "M" (MediaHub)
                 int cx = w / 2, cy = h / 2 - 24, r = 42;
-                g2.setColor(new Color(11, 130, 134));
-                g2.fill(new Ellipse2D.Float(cx - r, cy - r, r * 2f, r * 2f));
-                g2.setColor(Color.WHITE);
-                g2.setFont(new Font("Segoe UI", Font.BOLD, 40));
-                FontMetrics fm = g2.getFontMetrics();
-                String glyph = "M";
-                int tw = fm.stringWidth(glyph);
-                g2.drawString(glyph, cx - tw / 2, cy + fm.getAscent() / 2 - 4);
+                // Το εικονιδιο της εφαρμογης («Στοιβα») στο κεντρο
+                g2.translate(cx - r, cy - r);
+                AppIcon.paint(g2, r * 2);
+                g2.translate(-(cx - r), -(cy - r));
+                FontMetrics fm;
+                int tw;
 
                 g2.setColor(new Color(22, 22, 20));
-                g2.setFont(new Font("Segoe UI", Font.BOLD, 22));
+                g2.setFont(Fonts.ui(Font.BOLD, 22));
                 fm = g2.getFontMetrics();
                 String title = "MediaHub";
                 tw = fm.stringWidth(title);
                 g2.drawString(title, cx - tw / 2, cy + r + 40);
 
                 g2.setColor(new Color(115, 113, 108));
-                g2.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+                g2.setFont(Fonts.ui(Font.PLAIN, 12));
                 fm = g2.getFontMetrics();
-                String sub = "Ταινιες  ·  Σειρες  ·  Βιβλια  ·  Games";
+                String sub = "Ταινίες  ·  Σειρές  ·  Βιβλία  ·  Games";
                 tw = fm.stringWidth(sub);
                 g2.drawString(sub, cx - tw / 2, cy + r + 62);
 

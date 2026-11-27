@@ -50,6 +50,9 @@ public class PersonStore {
         return people.computeIfAbsent(key(name), k -> new Person(name));
     }
 
+    /** Όλα τα προφίλ (π.χ. για μεταφορά σε άλλο φάκελο δεδομένων). */
+    public Collection<Person> all() { return people.values(); }
+
     public boolean hasPhoto(String name) {
         Person p = get(name);
         return p != null && !p.getPhotoPath().isEmpty();

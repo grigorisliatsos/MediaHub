@@ -1,0 +1,109 @@
+# Build, tests και installer για Windows.
+#
+#  - Σε κάθε push / pull request: μεταγλώττιση, όλα τα tests, και το MediaHub.jar ως artifact.
+#  - Μετά, σε Windows: installer (.msi) με jpackage, ως artifact του run.
+#  - Σε tag της μορφής v1.2.3: επιπλέον GitHub Release με το .msi και το .jar.
+#
+# Δεν χρειάζεται τίποτα εξωτερικό εκτός από JDK 21 (και WiX 3.14 για το .msi, που κατεβαίνει εδώ).
+
+name: Build
+
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write   # για τη δημιουργία Release σε tag
+
+jobs:
+  test:
+    name: Tests & jar
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Tests
+        run: sh run-tests.sh
+
+      - name: MediaHub.jar
+        run: |
+          mkdir -p build/classes build/jar
+          javac --release 21 -encoding UTF-8 -d build/classes src/*.java
+          jar --create --file build/jar/MediaHub.jar --main-class Main -C build/classes .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MediaHub-jar
+          path: build/jar/MediaHub.jar
+
+  windows-installer:
+    name: Windows installer (.msi)
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      # Το jpackage του JDK 21 χρησιμοποιεί WiX 3.x (candle/light) για το .msi.
+      # Το κατεβάζουμε ως φορητό πακέτο, ώστε να μην εξαρτόμαστε από το τι έχει ο runner.
+      - name: WiX Toolset 3.14
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://www.nuget.org/api/v2/package/wix/3.14.1 -OutFile wix.zip
+          Expand-Archive wix.zip -DestinationPath wix
+          "$PWD\wix\tools" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      # Έκδοση: από το tag (v1.4.0 -> 1.4.0), αλλιώς 1.0.<αριθμός build>
+      - name: Version
+        id: ver
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then echo "v=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT";
+          else echo "v=1.0.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Jar
+        shell: bash
+        run: |
+          mkdir -p build/classes build/jar
+          javac --release 21 -encoding UTF-8 -d build/classes src/*.java
+          jar --create --file build/jar/MediaHub.jar --main-class Main -C build/classes .
+
+      # --win-per-user-install: εγκατάσταση χωρίς δικαιώματα διαχειριστή.
+      # --win-upgrade-uuid: σταθερό, ώστε κάθε νέο .msi να αναβαθμίζει το προηγούμενο (όχι δεύτερη εγκατάσταση).
+      # Τα δεδομένα (συλλογή, χρήστες, εικόνες) μένουν στον φάκελο του χρήστη και δεν αγγίζονται.
+      - name: jpackage (.msi)
+        shell: bash
+        run: |
+          jpackage --type msi --name MediaHub --app-version "${{ steps.ver.outputs.v }}" \
+            --vendor "MediaHub" --description "Προσωπική συλλογή ταινιών, σειρών, βιβλίων και games" \
+            --input build/jar --main-jar MediaHub.jar --main-class Main \
+            --icon MediaHub.ico \
+            --win-menu --win-shortcut --win-dir-chooser --win-per-user-install \
+            --win-upgrade-uuid bd6973b2-5bc2-4b31-8ba2-07b11e361be4 \
+            --dest build/installer
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MediaHub-installer
+          path: build/installer/*.msi
+
+      - name: GitHub Release (μόνο σε tag v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            build/installer/*.msi
+            build/jar/MediaHub.jar
+          generate_release_notes: true

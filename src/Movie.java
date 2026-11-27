@@ -1,6 +1,7 @@
 public class Movie extends MediaItem {
     private String director;
     private String actors;
+    private int runtime = 0;   // λεπτα
 
     public Movie(String title, int year, String genre, String director, String actors) {
         super(title, year, genre);
@@ -14,18 +15,23 @@ public class Movie extends MediaItem {
     public String getActors() { return actors; }
     public void setActors(String actors) { this.actors = actors == null ? "" : actors.trim(); }
 
-    @Override public String getType() { return "Ταινια"; }
+    public int getRuntime() { return runtime; }
+    public void setRuntime(int r) { this.runtime = Math.max(0, r); }
+    @Override public int getMinutesPerRun() { return runtime; }
+
+    @Override public String getType() { return "Ταινία"; }
 
     @Override
     public MediaItem copy() {
         Movie c = new Movie(getTitle(), getYear(), getGenre(), director, actors);
+        c.setRuntime(runtime);
         copyCommonFieldsTo(c);
         return c;
     }
 
     @Override
     public String getInfo() {
-        return "Ταινια: " + getTitle() + " | Ετος: " + getYear() + " | Ειδος: " + getGenre()
-             + " | Σκηνοθετης: " + director + " | Ηθοποιοι: " + actors;
+        return "Ταινία: " + getTitle() + " | Έτος: " + getYear() + " | Είδος: " + getGenre()
+             + " | Σκηνοθέτης: " + director + " | Ηθοποιοί: " + actors;
     }
 }

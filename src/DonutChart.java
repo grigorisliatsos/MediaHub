@@ -78,7 +78,7 @@ public class DonutChart extends JComponent {
 
         // Κεντρικος αριθμος: το συνολο
         String totalStr = String.valueOf((int) total);
-        g2.setFont(new Font("Segoe UI", Font.BOLD, Math.max(14, size / 6)));
+        g2.setFont(Fonts.ui(Font.BOLD, Math.max(14, size / 6)));
         FontMetrics fm = g2.getFontMetrics();
         int tw = fm.stringWidth(totalStr);
         g2.setColor(centerTextColor);

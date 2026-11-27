@@ -14,10 +14,35 @@ import java.util.*;
 public class ImageStore {
 
     private final File imageDir;
+    private final File baseDir;          // φακελος δεδομενων: οι σχετικες διαδρομες λυνονται ως προς αυτον
+    private final boolean relative;      // true: οι νεες εικονες αποθηκευονται με σχετικη διαδρομη (για συγχρονισμο)
     private final Map<String, ImageIcon> thumbCache = new HashMap<>();
 
-    public ImageStore(File imageDir) {
+    public ImageStore(File imageDir) { this(imageDir, null, false); }
+
+    public ImageStore(File imageDir, File baseDir, boolean relative) {
         this.imageDir = imageDir;
+        this.baseDir = baseDir;
+        this.relative = relative && baseDir != null;
+    }
+
+    public File getImageDir() { return imageDir; }
+
+    /** Το πραγματικό αρχείο μιας αποθηκευμένης διαδρομής (απόλυτης ή σχετικής ως προς τον φάκελο δεδομένων). */
+    public File resolve(String path) {
+        if (path == null || path.isEmpty()) return null;
+        File f = new File(path);
+        if (!f.isAbsolute() && baseDir != null) f = new File(baseDir, path);
+        return f;
+    }
+
+    /** Η διαδρομή που γράφεται στο JSON για ένα αρχείο μέσα στον φάκελο εικόνων. */
+    private String stored(File f) {
+        if (relative) {
+            try { return baseDir.getAbsoluteFile().toPath().relativize(f.getAbsoluteFile().toPath()).toString().replace('\\', '/'); }
+            catch (IllegalArgumentException ignored) {}
+        }
+        return f.getAbsolutePath();
     }
 
     // Αντιγραφει μια εξωτερικη εικονα στον φακελο της εφαρμογης, ωστε να μην
@@ -26,11 +51,11 @@ public class ImageStore {
     public String persist(String path) {
         if (path == null || path.isEmpty()) return "";
         try {
-            File src = new File(path);
+            File src = resolve(path);
             if (!src.exists()) return path;   // δεν υπαρχει πια — κρατα ο,τι ειχαμε
             File dirAbs = imageDir.getAbsoluteFile();
-            File parent = src.getParentFile() == null ? null : src.getParentFile().getAbsoluteFile();
-            if (dirAbs.equals(parent)) return src.getAbsolutePath();   // ηδη δικο μας αντιγραφο
+            File parent = src.getAbsoluteFile().getParentFile();
+            if (dirAbs.equals(parent)) return stored(src);   // ηδη δικο μας αντιγραφο
             if (!imageDir.exists()) imageDir.mkdirs();
             String name = src.getName();
             int dot = name.lastIndexOf('.');
@@ -39,7 +64,7 @@ public class ImageStore {
                     + Math.abs(new Random().nextInt(100000)) + ext;
             File dst = new File(imageDir, unique);
             Files.copy(src.toPath(), dst.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            return dst.getAbsolutePath();
+            return stored(dst);
         } catch (Exception ex) {
             return path;   // σε σφαλμα, κρατα την αρχικη διαδρομη
         }
@@ -50,7 +75,7 @@ public class ImageStore {
     public ImageIcon loadFitted(String path, int maxW, int maxH) {
         if (path == null || path.isEmpty()) return null;
         try {
-            File f = new File(path);
+            File f = resolve(path);
             if (!f.exists()) return null;
             BufferedImage src = ImageIO.read(f);
             if (src == null) return null;
@@ -70,7 +95,7 @@ public class ImageStore {
         if (thumbCache.containsKey(key)) return thumbCache.get(key);
         ImageIcon result = null;
         try {
-            File f = new File(path);
+            File f = resolve(path);
             if (f.exists()) {
                 BufferedImage src = ImageIO.read(f);
                 if (src != null) {
@@ -93,6 +118,34 @@ public class ImageStore {
 
     // Κλιμακωση υψηλης ποιοτητας: προοδευτικη υποδιπλασιαση οταν σμικρυνουμε πολυ,
     // με bicubic interpolation — δινει πιο ευκρινες αποτελεσμα απο μονη bilinear.
+    private final Map<String, Color> dominantCache = new HashMap<>();
+
+    /**
+     * Κυρίαρχο χρώμα μιας εικόνας: μέσος όρος των pixel, με μεγαλύτερο βάρος στα
+     * πιο «ζωντανά» (κορεσμένα) ώστε ένα γκρι φόντο να μην «πνίγει» το χρώμα.
+     * null αν δεν υπάρχει εικόνα.
+     */
+    public Color dominantColor(String path) {
+        if (path == null || path.isEmpty()) return null;
+        if (dominantCache.containsKey(path)) return dominantCache.get(path);
+        Color result = null;
+        ImageIcon ic = loadThumb(path, 24, 32);
+        if (ic != null && ic.getImage() instanceof BufferedImage bi) {
+            double r = 0, g = 0, b = 0, w = 0;
+            float[] hsb = new float[3];
+            for (int y = 0; y < bi.getHeight(); y++) for (int x = 0; x < bi.getWidth(); x++) {
+                int p = bi.getRGB(x, y);
+                int pr = (p >> 16) & 255, pg = (p >> 8) & 255, pb = p & 255;
+                Color.RGBtoHSB(pr, pg, pb, hsb);
+                double wt = 0.15 + hsb[1] * hsb[2];
+                r += pr * wt; g += pg * wt; b += pb * wt; w += wt;
+            }
+            if (w > 0) result = new Color((int) (r / w), (int) (g / w), (int) (b / w));
+        }
+        dominantCache.put(path, result);
+        return result;
+    }
+
     private BufferedImage highQualityScale(BufferedImage src, int tw, int th) {
         int w = src.getWidth(), h = src.getHeight();
         BufferedImage cur = src;
