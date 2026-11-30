@@ -234,19 +234,21 @@ final class ItemViewer {
         JLabel lbl = new JLabel(name);
         lbl.setFont(font); lbl.setForeground(Theme.accent());
         lbl.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        lbl.setToolTipText("Προφίλ: " + name);
+        lbl.setToolTipText("Προφίλ: " + name + "  (δεξί κλικ: αντιγραφή ονόματος)");
         if (app.people.hasPhoto(name)) {                       // μικρο avatar διπλα στο ονομα
             lbl.setIcon(app.avatarIcon(name, font.getSize() + 5));
             lbl.setIconTextGap(4);
         }
         lbl.addMouseListener(new MouseAdapter() {
             @Override public void mouseClicked(MouseEvent e) {
+                if (!SwingUtilities.isLeftMouseButton(e)) return;   // το δεξι κλικ ανοιγει το μενου αντιγραφης
                 if (dlgToClose != null) dlgToClose.dispose();
                 app.openPersonDialog(name);
             }
             @Override public void mouseEntered(MouseEvent e) { lbl.setText("<html><u>" + Fmt.htmlEsc(name) + "</u></html>"); }
             @Override public void mouseExited(MouseEvent e)  { lbl.setText(name); }
         });
+        Ui.addCopyMenu(lbl, () -> name);
         return lbl;
     }
 

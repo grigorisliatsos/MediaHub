@@ -157,6 +157,7 @@ people, pages/seasons/platform and downloads the cover.
 
 * Books: [Open Library](https://openlibrary.org) (no key needed)
 * Movies & TV series: [TMDB](https://www.themoviedb.org) (free API key or read-access token, Greek or English results)
+  — the number of actors fetched is configurable in Settings (4–15 or all); for series the cast of **all seasons** is used, ordered by episode count
 * Video games: [RAWG](https://rawg.io/apidocs) (free API key)
 
 Keys are entered in **Settings** and stored locally. Implemented with the JDK's `java.net.http.HttpClient`, no external libraries.
@@ -186,6 +187,9 @@ Keys are entered in **Settings** and stored locally. Implemented with the JDK's 
 * Rating statistics
 * Category totals
 * Top rated entries
+* **Year in review** — pick any year (or "All time") at the top of the tab: completions by type, average rating, hours, started and newly added entries, comparison with the previous year, month-by-month chart and heatmap for that year, its best entries and everything completed, month by month
+* **Year by year** comparison in the all-time view (click a year to open its review)
+* HTML report and Wrapped card for the selected year
 
 ### Data Persistence
 
@@ -221,7 +225,7 @@ In IntelliJ IDEA just open the folder and run `Main`.
 
 ## Tests
 
-The `test/` folder contains **41 tests** with a small, dependency-free test runner (JUnit-style: one fresh instance per `testXxx()` method, non-zero exit code on failure), so the project keeps its zero-dependency rule:
+The `test/` folder contains **46 tests** with a small, dependency-free test runner (JUnit-style: one fresh instance per `testXxx()` method, non-zero exit code on failure), so the project keeps its zero-dependency rule:
 
 ```sh
 ./run-tests.sh            # Linux / macOS
@@ -269,7 +273,7 @@ The code is organised in small classes with a single responsibility each. `Main`
 | Online | `MetadataLookup` (TMDB, RAWG, Open Library, Google Books), `SeasonWatcher` |
 | Look & feel | `Theme` (palette, light/dark), `Fonts` (fonts & text size), `Ui` (shared components), `Fmt` (formatting), `GlyphIcon`, `HoverCard`, `ChipButton`, `RatingPanel`, `ImageDrop`, `WrapLayout`, `SplashScreen`, `AppIcon`, `SystemTheme` |
 
-`Main.java` used to be a single 5,100-line file. It was split step by step with a small refactoring tool driven by the compiler's own diagnostics, and after every step the application was rendered headlessly and **19 screens were compared pixel-by-pixel** with the originals, so the split changed no behaviour.
+`Main.java` used to be a single 5,100-line file; it has been split into the classes above without any change in behaviour.
 
 ## Project Status
 

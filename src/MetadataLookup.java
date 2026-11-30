@@ -251,11 +251,16 @@ public final class MetadataLookup {
         return out;
     }
 
+    // Ποσους ηθοποιους κραταμε απο το TMDB (Ρυθμισεις)· 0 = ολους
+    public static final int[] CAST_LIMITS = {4, 6, 8, 10, 15, 0};
+    static int castLimit = 8;
+
     static void tmdbDetails(String kind, Result r, Keys keys) throws IOException {
         // Ονοματα (σκηνοθετης, ηθοποιοι) και ειδη παντα στα αγγλικα, οπως γραφονται διεθνως —
         // μονο ο τιτλος (απο την αναζητηση) ερχεται στη γλωσσα που διαλεξε ο χρηστης.
         String url = "https://api.themoviedb.org/3/" + kind + "/" + enc(r.id)
-                + "?append_to_response=credits&language=en-US";
+                + "?append_to_response=" + (kind.equals("tv") ? "credits,aggregate_credits" : "credits")
+                + "&language=en-US";
         applyTmdbDetails(kind, r, getJson(tmdbUrl(url, keys), tmdbAuth(keys)));
     }
 
@@ -264,8 +269,20 @@ public final class MetadataLookup {
         for (Object g : list(get(root, "genres"))) genres.add(str(get(g, "name")));
         if (!genres.isEmpty()) r.genre = genres.get(0);
         Object credits = get(root, "credits");
-        List<String> cast = new ArrayList<>();
-        for (Object c : list(get(credits, "cast"))) { cast.add(str(get(c, "name"))); if (cast.size() == 4) break; }
+        // Σειρες: το «credits» εχει μονο το καστ της τελευταιας σεζον· το «aggregate_credits»
+        // εχει ολες τις σεζον — ταξινομουμε κατα πληθος επεισοδιων, ωστε πρωτοι να ερχονται οι πρωταγωνιστες.
+        List<Object> castList = list(get(credits, "cast"));
+        List<Object> aggregate = new ArrayList<>(list(get(get(root, "aggregate_credits"), "cast")));
+        if (kind.equals("tv") && !aggregate.isEmpty()) {
+            aggregate.sort(Comparator.comparingInt((Object c) -> -num(get(c, "total_episode_count"))));
+            castList = aggregate;
+        }
+        LinkedHashSet<String> cast = new LinkedHashSet<>();
+        for (Object c : castList) {
+            String n = str(get(c, "name")).trim();
+            if (!n.isEmpty()) cast.add(n);
+            if (castLimit > 0 && cast.size() >= castLimit) break;
+        }
         r.cast = String.join(", ", cast);
         if (kind.equals("tv")) {
             r.number = num(get(root, "number_of_seasons"));

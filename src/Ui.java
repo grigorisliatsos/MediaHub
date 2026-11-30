@@ -73,6 +73,37 @@ final class Ui {
         return a;
     }
 
+    // Κειμενο που μπορει να επιλεγει ο χρηστης με το ποντικι (Ctrl+C), με δεξι κλικ «Αντιγραφή»
+    static JTextArea selectable(JTextArea a) {
+        a.setFocusable(true);
+        a.setCursor(Cursor.getPredefinedCursor(Cursor.TEXT_CURSOR));
+        a.setSelectionColor(Theme.accentSoft());
+        a.setSelectedTextColor(Theme.txt());
+        a.setCaretColor(Theme.txt());
+        addCopyMenu(a, () -> a.getSelectedText() != null ? a.getSelectedText() : a.getText());
+        return a;
+    }
+
+    // Δεξι κλικ -> «Αντιγραφή» του κειμενου που δινει το text (π.χ. ονομα σε συνδεσμο)
+    static void addCopyMenu(JComponent c, java.util.function.Supplier<String> text) {
+        c.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override public void mousePressed(java.awt.event.MouseEvent e)  { popup(e); }
+            @Override public void mouseReleased(java.awt.event.MouseEvent e) { popup(e); }
+            private void popup(java.awt.event.MouseEvent e) {
+                if (!e.isPopupTrigger()) return;
+                JPopupMenu m = new JPopupMenu();
+                m.add(menuItem("Αντιγραφή", null, () -> copyToClipboard(text.get())));
+                m.show(c, e.getX(), e.getY());
+            }
+        });
+    }
+
+    static void copyToClipboard(String s) {
+        if (s == null) return;
+        Toolkit.getDefaultToolkit().getSystemClipboard()
+               .setContents(new java.awt.datatransfer.StringSelection(s.trim()), null);
+    }
+
     static JComponent viewDivider() {
         JPanel d = new JPanel(); d.setBackground(Theme.border());
         d.setMaximumSize(new Dimension(Integer.MAX_VALUE, 1));

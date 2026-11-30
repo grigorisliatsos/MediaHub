@@ -19,33 +19,52 @@ final class ReportExporter {
     private final Main app;
 
     ReportExporter(Main app) { this.app = app; }
-    void exportReport() {
+    void exportReport() { exportReport(0); }
+
+    /** year > 0: αναφορα μονο για οσα ολοκληρωθηκαν εκεινη τη χρονια. */
+    void exportReport(int year) {
         if (app.collection.isEmpty()) { app.showToast("Η συλλογή είναι κενή.", false); return; }
-        JFileChooser fc = new JFileChooser(); fc.setDialogTitle("Εξαγωγή αναφοράς (HTML)");
+        if (year > 0 && completedIn(year).isEmpty()) { app.showToast("Δεν υπάρχουν ολοκληρωμένα για το " + year + ".", false); return; }
+        JFileChooser fc = new JFileChooser(); fc.setDialogTitle(year > 0 ? "Αναφορά " + year + " (HTML)" : "Εξαγωγή αναφοράς (HTML)");
         fc.setAcceptAllFileFilterUsed(false);
         fc.addChoosableFileFilter(new FileNameExtensionFilter("HTML αρχείο","html"));
-        fc.setSelectedFile(new File("mediahub_report.html"));
+        fc.setSelectedFile(new File(year > 0 ? "mediahub_" + year + ".html" : "mediahub_report.html"));
         if (fc.showSaveDialog(app) != JFileChooser.APPROVE_OPTION) return;
         File f = fc.getSelectedFile();
         if (!f.getName().toLowerCase().endsWith(".html")) f = new File(f.getParentFile(), f.getName()+".html");
         try {
-            Files.writeString(f.toPath(), buildReportHtml(), StandardCharsets.UTF_8);
+            Files.writeString(f.toPath(), year > 0 ? buildReportHtml(year) : buildReportHtml(), StandardCharsets.UTF_8);
             app.showToast("Αναφορά: " + f.getName(), true);
         } catch (IOException ex) { app.showToast("Σφάλμα εξαγωγής!", false); }
     }
+    // Οσα ολοκληρωθηκαν μια χρονια, με τη σειρα ολοκληρωσης
+    List<MediaItem> completedIn(int year) {
+        return app.collection.stream().filter(i -> "completed".equals(i.getStatusKey()))
+                .filter(i -> { LocalDate d = Fmt.completionDate(i); return d != null && d.getYear() == year; })
+                .sorted(Comparator.comparing(Fmt::completionDate)).collect(Collectors.toList());
+    }
+
     String buildReportHtml() {
-        long movies = app.collection.stream().filter(i->i instanceof Movie).count();
-        long series = app.collection.stream().filter(i->i instanceof Series).count();
-        long books  = app.collection.stream().filter(i->i instanceof Book).count();
-        long games  = app.collection.stream().filter(i->i instanceof VideoGame).count();
-        double avg  = app.collection.stream().mapToInt(i->i.getRating()).filter(r->r>0).average().orElse(0);
-        long favs   = app.collection.stream().filter(i->i.isFavorite()).count();
-        long completed = app.collection.stream().filter(i->"completed".equals(i.getStatusKey())).count();
+        return buildReportHtml(app.collection, "MediaHub — Η συλλογή μου", null);
+    }
+
+    String buildReportHtml(int year) {
+        return buildReportHtml(completedIn(year), "MediaHub — Η χρονιά μου: " + year, "Ό,τι ολοκλήρωσα το " + year);
+    }
+
+    private String buildReportHtml(List<MediaItem> items, String heading, String subtitle) {
+        long movies = items.stream().filter(i->i instanceof Movie).count();
+        long series = items.stream().filter(i->i instanceof Series).count();
+        long books  = items.stream().filter(i->i instanceof Book).count();
+        long games  = items.stream().filter(i->i instanceof VideoGame).count();
+        double avg  = items.stream().mapToInt(i->i.getRating()).filter(r->r>0).average().orElse(0);
+        long favs   = items.stream().filter(i->i.isFavorite()).count();
+        long completed = items.stream().filter(i->"completed".equals(i.getStatusKey())).count();
         String now = LocalDate.now().format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
 
         StringBuilder h = new StringBuilder();
         h.append("<!DOCTYPE html><html lang='el'><head><meta charset='UTF-8'>");
-        h.append("<title>MediaHub — Αναφορά</title><style>");
+        h.append("<title>").append(Fmt.htmlEsc(heading)).append("</title><style>");
         h.append("body{font-family:'Segoe UI',Arial,sans-serif;margin:0;background:#f4f4f1;color:#1a1a22;}");
         h.append(".wrap{max-width:900px;margin:0 auto;padding:32px 24px;}");
         h.append("h1{margin:0 0 4px;} .sub{color:#777;margin-bottom:24px;}");
@@ -59,11 +78,11 @@ final class ReportExporter {
         h.append(".tag{display:inline-block;background:#eef;color:" + Fmt.hex(Theme.accent()) + ";border-radius:8px;padding:1px 7px;font-size:11px;margin-right:4px;}");
         h.append(".fav{color:#e5496d;} .notes{margin-top:6px;padding:8px 10px;background:#faf9f6;border-left:3px solid " + Fmt.hex(Theme.accent()) + ";white-space:pre-wrap;font-size:13px;}");
         h.append("</style></head><body><div class='wrap'>");
-        h.append("<h1>MediaHub — Η συλλογή μου</h1>");
-        h.append("<div class='sub'>Δημιουργήθηκε: ").append(now).append("</div>");
+        h.append("<h1>").append(Fmt.htmlEsc(heading)).append("</h1>");
+        h.append("<div class='sub'>").append(subtitle == null ? "" : Fmt.htmlEsc(subtitle) + " · ").append("Δημιουργήθηκε: ").append(now).append("</div>");
 
         h.append("<div class='cards'>");
-        h.append(reportCard("Σύνολο", String.valueOf(app.collection.size())));
+        h.append(reportCard("Σύνολο", String.valueOf(items.size())));
         h.append(reportCard("Ταινίες", String.valueOf(movies)));
         h.append(reportCard("Σειρές", String.valueOf(series)));
         h.append(reportCard("Βιβλία", String.valueOf(books)));
@@ -75,7 +94,7 @@ final class ReportExporter {
 
         String[] order = {"Ταινία","Σειρά","Βιβλίο","Game"};
         for (String t : order) {
-            List<MediaItem> group = app.collection.stream()
+            List<MediaItem> group = items.stream()
                     .filter(i -> Fmt.typeLabel(i).equals(t))
                     .sorted(Comparator.comparing((MediaItem i)->i.getTitle().toLowerCase()))
                     .collect(Collectors.toList());

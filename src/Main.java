@@ -399,6 +399,7 @@ public class Main extends JFrame {
         rawgKey    = p.getProperty("rawgKey", "");
         googleBooksKey = p.getProperty("googleBooksKey", "");
         tmdbLang   = p.getProperty("tmdbLang", "el-GR");
+        try { MetadataLookup.castLimit = Integer.parseInt(p.getProperty("castLimit", "8")); } catch (NumberFormatException ignored) {}
         String dd = p.getProperty("dataDir", "");
         applyDataDir(dd.isEmpty() ? null : new File(dd));
         dismissedNotices.clear();
@@ -451,6 +452,7 @@ public class Main extends JFrame {
             p.setProperty("rawgKey", rawgKey);
             p.setProperty("googleBooksKey", googleBooksKey);
             p.setProperty("tmdbLang", tmdbLang);
+            p.setProperty("castLimit", String.valueOf(MetadataLookup.castLimit));
             p.setProperty(uk("lastNewType"), lastNewType);
             p.setProperty("dataDir", isDefaultBaseDir() ? "" : BASE_DIR.getAbsolutePath());
             p.setProperty(uk("lastSeasonCheck"), String.valueOf(lastSeasonCheck));

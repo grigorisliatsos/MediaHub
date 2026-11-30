@@ -19,11 +19,15 @@ public class ActivityHeatmap extends JComponent {
     private static final String[] MONTHS = {"Ιαν","Φεβ","Μάρ","Απρ","Μάι","Ιούν","Ιούλ","Αύγ","Σεπ","Οκτ","Νοέ","Δεκ"};
 
     private final Map<LocalDate, List<String>> events;
-    private final LocalDate end = LocalDate.now();
+    private final LocalDate end;
     private final LocalDate start;
 
-    public ActivityHeatmap(Map<LocalDate, List<String>> events) {
+    public ActivityHeatmap(Map<LocalDate, List<String>> events) { this(events, LocalDate.now()); }
+
+    /** Οι τελευταιες 53 εβδομαδες ως και την end (π.χ. 31/12 μιας χρονιας για την αναδρομη της). */
+    public ActivityHeatmap(Map<LocalDate, List<String>> events, LocalDate end) {
         this.events = events;
+        this.end = end;
         // Ξεκινάμε από Δευτέρα, ώστε κάθε στήλη να είναι μία εβδομάδα Δευτέρα → Κυριακή.
         LocalDate s = end.minusWeeks(WEEKS - 1);
         this.start = s.minusDays(s.getDayOfWeek().getValue() - 1);

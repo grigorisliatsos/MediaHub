@@ -92,7 +92,7 @@ final class PersonView {
         header.add(avatar, BorderLayout.WEST);
 
         JPanel tb = new JPanel(); tb.setOpaque(false); tb.setLayout(new BoxLayout(tb, BoxLayout.Y_AXIS));
-        JTextArea nameLbl = Ui.wrapText(name, Fonts.ui(Font.BOLD, 20), Theme.txt());
+        JTextArea nameLbl = Ui.selectable(Ui.wrapText(name, Fonts.ui(Font.BOLD, 20), Theme.txt()));
         tb.add(nameLbl); tb.add(Ui.vgap(8));
 
         // Ρολοι ως χρωματιστα pills (π.χ. «Σκηνοθετης · 3»)
@@ -148,7 +148,9 @@ final class PersonView {
             app.people.getOrCreate(name).setPhotoPath(app.imageStore.persist(path));
             afterPhotoChange.run();
         });
-        photoBtns.add(pickPhoto); photoBtns.add(removePhoto);
+        JButton copyName = Ui.smallBtn("Αντιγραφή ονόματος");
+        copyName.addActionListener(e -> { Ui.copyToClipboard(name); app.showToast("Αντιγράφηκε: " + name, true); });
+        photoBtns.add(pickPhoto); photoBtns.add(removePhoto); photoBtns.add(copyName);
         tb.add(photoBtns);
         header.add(tb, BorderLayout.CENTER);
         root.add(header); root.add(Ui.vgap(20)); root.add(Ui.viewDivider()); root.add(Ui.vgap(14));

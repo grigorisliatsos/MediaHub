@@ -1,0 +1,8 @@
+<component name="ArtifactManager">
+  <artifact type="jar" name="MediaHub:jar">
+    <output-path>$PROJECT_DIR$/out/artifacts/MediaHub_jar</output-path>
+    <root id="archive" name="MediaHub.jar">
+      <element id="module-output" name="MediaHub" />
+    </root>
+  </artifact>
+</component>

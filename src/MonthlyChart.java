@@ -14,10 +14,14 @@ public class MonthlyChart extends JComponent {
     private static final String[] TYPE_NAMES = {"Ταινίες", "Σειρές", "Βιβλία", "Games"};
 
     private final int[][] counts;          // [μήνας 0..11][τύπος 0..3], ο 11 είναι ο τρέχων
-    private final YearMonth last = YearMonth.now();
+    private final YearMonth last;          // ο τελευταιος (δεξιοτερος) μηνας του γραφηματος
 
-    public MonthlyChart(int[][] counts) {
+    public MonthlyChart(int[][] counts) { this(counts, YearMonth.now()); }
+
+    /** Για μια συγκεκριμενη χρονια: last = Δεκεμβριος της, οποτε οι στηλες ειναι Ιαν..Δεκ. */
+    public MonthlyChart(int[][] counts, YearMonth last) {
         this.counts = counts;
+        this.last = last;
         setToolTipText("");
         setOpaque(false);
     }
@@ -69,7 +73,7 @@ public class MonthlyChart extends JComponent {
             }
             YearMonth ym = last.minusMonths(11 - m);
             String lbl = MONTHS[ym.getMonthValue() - 1];
-            g2.setColor(m == 11 ? Theme.txt() : Theme.txtMuted());
+            g2.setColor(ym.equals(YearMonth.now()) ? Theme.txt() : Theme.txtMuted());   // ο τρεχων μηνας τονιζεται
             g2.drawString(lbl, (int) (left + m * slot + slot / 2 - fm.stringWidth(lbl) / 2.0), h - 8);
         }
         g2.dispose();

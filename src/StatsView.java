@@ -22,26 +22,32 @@ final class StatsView {
 
     StatsView(Main app) { this.app = app; }
 
+    // Περιοδος που δειχνει η καρτελα: 0 = συνολικα, αλλιως μια χρονια (αναδρομη)
+    int year = 0;
+
     void refreshStats() {
         app.statsPanel.removeAll();
+        int wrappedYear = year > 0 ? year : LocalDate.now().getYear();
 
         // Κεφαλιδα + κουμπι εξαγωγης αναφορας
         JPanel head = new JPanel(new BorderLayout()); head.setOpaque(false);
         head.setAlignmentX(Component.LEFT_ALIGNMENT); head.setMaximumSize(new Dimension(Integer.MAX_VALUE, 40));
-        JLabel htitle = new JLabel("Στατιστικά συλλογής");
+        JLabel htitle = new JLabel(year > 0 ? "Η χρονιά σου: " + year : "Στατιστικά συλλογής");
         htitle.setFont(Fonts.ui(Font.BOLD,16)); htitle.setForeground(Theme.txt());
-        JButton exportBtn = Ui.smallBtn("Εξαγωγή αναφοράς (HTML)");
-        exportBtn.addActionListener(e -> app.exportReport());
-        JButton wrappedBtn = Ui.primaryBtn("Wrapped " + LocalDate.now().getYear());
+        JButton exportBtn = Ui.smallBtn(year > 0 ? "Αναφορά " + year + " (HTML)" : "Εξαγωγή αναφοράς (HTML)");
+        exportBtn.addActionListener(e -> app.reportExporter.exportReport(year));
+        JButton wrappedBtn = Ui.primaryBtn("Wrapped " + wrappedYear);
         wrappedBtn.setFont(Fonts.ui(Font.BOLD, 12)); wrappedBtn.setBorder(new EmptyBorder(6,14,6,14));
         wrappedBtn.setToolTipText("Η χρονιά σου σε μία εικόνα (Ctrl+W)");
-        wrappedBtn.addActionListener(e -> openWrappedDialog());
+        wrappedBtn.addActionListener(e -> openWrappedDialog(wrappedYear));
         JButton graphBtn = Ui.smallBtn("Γράφος συνεργασιών");
         graphBtn.addActionListener(e -> app.openCollabGraph());
         JPanel hr = new JPanel(new FlowLayout(FlowLayout.RIGHT,8,0)); hr.setOpaque(false);
         hr.add(graphBtn); hr.add(exportBtn); hr.add(wrappedBtn);
         head.add(htitle, BorderLayout.WEST); head.add(hr, BorderLayout.EAST);
-        app.statsPanel.add(head); app.statsPanel.add(Ui.vgap(16));
+        app.statsPanel.add(head); app.statsPanel.add(Ui.vgap(10));
+        app.statsPanel.add(periodChips()); app.statsPanel.add(Ui.vgap(16));
+        if (year > 0) { buildYearView(year); return; }
 
         long movies = app.collection.stream().filter(i->i instanceof Movie).count();
         long series = app.collection.stream().filter(i->i instanceof Series).count();
@@ -102,6 +108,16 @@ final class StatsView {
         // ── Χρονος ──
         app.statsPanel.add(statsHeading("Χρόνος")); app.statsPanel.add(Ui.vgap(8));
         app.statsPanel.add(timePanel()); app.statsPanel.add(Ui.vgap(22));
+
+        // ── Ανα χρονια (κλικ -> αναδρομη της χρονιας) ──
+        List<Integer> yrs = activeYears();
+        if (yrs.size() > 1 || (yrs.size() == 1 && !completedIn(yrs.get(0)).isEmpty())) {
+            app.statsPanel.add(statsHeading("Ανά χρονιά")); app.statsPanel.add(Ui.vgap(2));
+            JLabel ys = new JLabel("Ολοκληρωμένα και ώρες κάθε χρονιάς. Κλικ σε μια χρονιά για την αναδρομή της.");
+            ys.setFont(Theme.FONT_SMALL); ys.setForeground(Theme.txtMuted()); ys.setAlignmentX(Component.LEFT_ALIGNMENT);
+            app.statsPanel.add(ys); app.statsPanel.add(Ui.vgap(10));
+            app.statsPanel.add(yearsComparison(yrs)); app.statsPanel.add(Ui.vgap(22));
+        }
 
         // ── Ολοκληρωμενα ανα μηνα (12 μηνες, στοιβαγμενα ανα τυπο) ──
         int[][] monthly = new int[12][4];
@@ -186,7 +202,7 @@ final class StatsView {
         // Εγγραφες ανα ετος (top)
         Map<Integer,Long> byYear = app.collection.stream().collect(Collectors.groupingBy(MediaItem::getYear, Collectors.counting()));
         if (!byYear.isEmpty()) {
-            JLabel yh=new JLabel("Εγγραφές ανά έτος (κορυφαία)");
+            JLabel yh=new JLabel("Έτη κυκλοφορίας (κορυφαία)");
             yh.setFont(Fonts.ui(Font.BOLD,14)); yh.setForeground(Theme.txt()); yh.setAlignmentX(Component.LEFT_ALIGNMENT);
             app.statsPanel.add(yh); app.statsPanel.add(Ui.vgap(10));
             long maxY = byYear.values().stream().mapToLong(Long::longValue).max().orElse(1);
@@ -213,6 +229,257 @@ final class StatsView {
         app.statsPanel.revalidate(); app.statsPanel.repaint();
     }
 
+    // ── Περιοδος: Συνολικα / 2026 / 2025 / ... ─────────────────────────────────
+
+    // Χρονιες με δραστηριοτητα (ολοκληρωση, εναρξη, επαναληψη, platinum) + η τρεχουσα, νεοτερη πρωτη
+    List<Integer> activeYears() {
+        TreeSet<Integer> ys = new TreeSet<>(Comparator.reverseOrder());
+        ys.add(LocalDate.now().getYear());
+        for (MediaItem i : app.collection) {
+            LocalDate d = Fmt.completionDate(i), s = Fmt.parseDate(Fmt.startDateOf(i));
+            if (d != null) ys.add(d.getYear());
+            if (s != null) ys.add(s.getYear());
+            for (MediaItem.LogEntry le : i.getWatchLog()) { LocalDate l = Fmt.parseDate(le.getDate()); if (l != null) ys.add(l.getYear()); }
+        }
+        ys.removeIf(y -> y > LocalDate.now().getYear() || y < 1900);   // λαθος ημερομηνιες στο μελλον/αρχαια
+        return new ArrayList<>(ys);
+    }
+
+    // Οσα ολοκληρωθηκαν μια χρονια, με τη σειρα ολοκληρωσης
+    List<MediaItem> completedIn(int y) {
+        return app.collection.stream().filter(i -> "completed".equals(i.getStatusKey()))
+                .filter(i -> { LocalDate d = Fmt.completionDate(i); return d != null && d.getYear() == y; })
+                .sorted(Comparator.comparing(Fmt::completionDate)).collect(Collectors.toList());
+    }
+
+    private JPanel periodChips() {
+        JPanel row = new JPanel(new WrapLayout(FlowLayout.LEFT, 6, 4)); row.setOpaque(false);
+        row.setAlignmentX(Component.LEFT_ALIGNMENT);
+        JLabel l = new JLabel("Περίοδος:"); l.setFont(Theme.FONT_SMALL); l.setForeground(Theme.txtMuted());
+        row.add(l);
+        List<Integer> ys = new ArrayList<>(); ys.add(0); ys.addAll(activeYears());
+        for (int y : ys) {
+            ChipButton c = new ChipButton(y == 0 ? "Συνολικά" : String.valueOf(y), String.valueOf(y), y == year);
+            c.setToolTipText(y == 0 ? "Όλη η συλλογή" : "Αναδρομή " + y);
+            c.addActionListener(e -> { year = y; refreshStats(); scrollStatsToTop(); });
+            row.add(c);
+        }
+        row.setMaximumSize(new Dimension(Integer.MAX_VALUE, row.getPreferredSize().height + 40));
+        return row;
+    }
+
+    private void scrollStatsToTop() {
+        JScrollPane sp = (JScrollPane) SwingUtilities.getAncestorOfClass(JScrollPane.class, app.statsPanel);
+        if (sp != null) SwingUtilities.invokeLater(() -> sp.getVerticalScrollBar().setValue(0));
+    }
+
+    // Γραμμη ανα χρονια: χρονια | στοιβαγμενη μπαρα ανα τυπο | αριθμοι. Κλικ -> αναδρομη.
+    private JPanel yearsComparison(List<Integer> yrs) {
+        JPanel box = new JPanel(); box.setOpaque(false); box.setLayout(new BoxLayout(box, BoxLayout.Y_AXIS));
+        box.setAlignmentX(Component.LEFT_ALIGNMENT);
+        Map<Integer, int[]> byType = new LinkedHashMap<>();
+        int max = 1;
+        for (int y : yrs) {
+            int[] c = new int[4];
+            for (MediaItem i : completedIn(y)) c[Fmt.typeIndex(i)]++;
+            byType.put(y, c); max = Math.max(max, Arrays.stream(c).sum());
+        }
+        Color[] cols = {Theme.movieCol(), Theme.seriesCol(), Theme.bookCol(), Theme.gameCol()};
+        final int maxF = max;
+        for (int y : yrs) {
+            int[] c = byType.get(y);
+            int total = Arrays.stream(c).sum();
+            int minutes = 0; for (MediaItem i : app.collection) minutes += minutesIn(i, y);
+            double avg = completedIn(y).stream().mapToInt(MediaItem::getRating).filter(r -> r > 0).average().orElse(0);
+            HoverCard row = new HoverCard(); row.setLayout(new BorderLayout(14, 0));
+            row.setBorder(new CompoundBorder(new LineBorder(Theme.border(), 1, true), new EmptyBorder(8, 12, 8, 12)));
+            row.setAlignmentX(Component.LEFT_ALIGNMENT);
+            row.setMaximumSize(new Dimension(Integer.MAX_VALUE, Fonts.scaled(44)));
+            JLabel yl = new JLabel(String.valueOf(y)); yl.setFont(Fonts.ui(Font.BOLD, 15)); yl.setForeground(Theme.accent());
+            yl.setPreferredSize(new Dimension(Fonts.scaled(52), 10));
+            row.add(yl, BorderLayout.WEST);
+            JComponent bar = new JComponent() {
+                @Override protected void paintComponent(Graphics g) {
+                    Graphics2D g2 = (Graphics2D) g.create();
+                    g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                    int h = 12, yy = (getHeight() - h) / 2;
+                    float full = getWidth() * total / (float) maxF, x = 0;
+                    g2.setColor(Theme.surface2()); g2.fill(new RoundRectangle2D.Float(0, yy, getWidth(), h, h, h));
+                    if (total > 0) {
+                        g2.clip(new RoundRectangle2D.Float(0, yy, Math.max(h, full), h, h, h));
+                        for (int t = 0; t < 4; t++) { float w = full * c[t] / total; g2.setColor(cols[t]); g2.fill(new Rectangle2D.Float(x, yy, w + 1, h)); x += w; }
+                    }
+                    g2.dispose();
+                }
+            };
+            row.add(bar, BorderLayout.CENTER);
+            String txt = total + (total == 1 ? " ολοκληρωμένο" : " ολοκληρωμένα") + "  ·  " + Math.round(minutes / 60f) + " ώρ."
+                    + (avg > 0 ? "  ·  " + String.format("%.1f", avg) + " ★" : "");
+            JLabel nl = new JLabel(txt); nl.setFont(Theme.FONT_SYM); nl.setForeground(Theme.txtMuted());
+            nl.setPreferredSize(new Dimension(Fonts.scaled(250), 10)); nl.setHorizontalAlignment(SwingConstants.RIGHT);
+            row.add(nl, BorderLayout.EAST);
+            StringBuilder tip = new StringBuilder("<html><b>" + y + "</b>");
+            String[] names = {"Ταινίες", "Σειρές", "Βιβλία", "Games"};
+            for (int t = 0; t < 4; t++) if (c[t] > 0) tip.append("<br>").append(names[t]).append(": ").append(c[t]);
+            row.setToolTipText(tip.append("<br><i>κλικ για αναδρομή</i></html>").toString());
+            row.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            row.addMouseListener(new java.awt.event.MouseAdapter() {
+                @Override public void mouseClicked(java.awt.event.MouseEvent e) { year = y; refreshStats(); scrollStatsToTop(); }
+            });
+            box.add(row); box.add(Ui.vgap(6));
+        }
+        return box;
+    }
+
+    // ── Αναδρομη μιας χρονιας ──────────────────────────────────────────────────
+    private void buildYearView(int y) {
+        JPanel sp = app.statsPanel;
+        List<MediaItem> done = completedIn(y);
+        int[] byType = new int[4];
+        for (MediaItem i : done) byType[Fmt.typeIndex(i)]++;
+        double avg = done.stream().mapToInt(MediaItem::getRating).filter(r -> r > 0).average().orElse(0);
+        long favs = done.stream().filter(MediaItem::isFavorite).count();
+        long started = app.collection.stream().filter(i -> { LocalDate s = Fmt.parseDate(Fmt.startDateOf(i)); return s != null && s.getYear() == y; }).count();
+        long added = app.collection.stream().filter(i -> i.getAdded() > 0
+                && Instant.ofEpochMilli(i.getAdded()).atZone(ZoneId.systemDefault()).getYear() == y).count();
+        int rewatches = 0, plat = 0;
+        for (MediaItem i : app.collection) {
+            for (MediaItem.LogEntry le : i.getWatchLog()) { LocalDate d = Fmt.parseDate(le.getDate()); if (d != null && d.getYear() == y) rewatches++; }
+            if (i instanceof VideoGame g && g.hasPlatinum()) { LocalDate d = Fmt.parseDate(g.getPlatinumDate()); if (d != null && d.getYear() == y) plat++; }
+        }
+
+        JPanel cards = new JPanel(new GridLayout(1, 5, 10, 0));
+        cards.setOpaque(false); cards.setAlignmentX(Component.LEFT_ALIGNMENT); cards.setMaximumSize(new Dimension(Integer.MAX_VALUE, 100));
+        cards.add(statCard("Ολοκληρώθηκαν", String.valueOf(done.size()), Theme.accent()));
+        cards.add(statCard("Ταινίες", String.valueOf(byType[0]), Theme.movieCol()));
+        cards.add(statCard("Σειρές",  String.valueOf(byType[1]), Theme.seriesCol()));
+        cards.add(statCard("Βιβλία",  String.valueOf(byType[2]), Theme.bookCol()));
+        cards.add(statCard("Games",   String.valueOf(byType[3]), Theme.gameCol()));
+        sp.add(cards); sp.add(Ui.vgap(12));
+        JPanel cards2 = new JPanel(new GridLayout(1, 4, 10, 0));
+        cards2.setOpaque(false); cards2.setAlignmentX(Component.LEFT_ALIGNMENT); cards2.setMaximumSize(new Dimension(Integer.MAX_VALUE, 100));
+        cards2.add(statCard("Μ.Ο. βαθμ.", avg > 0 ? String.format("%.1f", avg) : "—", new Color(234,179,8)));
+        cards2.add(statCard("Αγαπημένα", String.valueOf(favs), new Color(229,73,109)));
+        cards2.add(statCard("Ξεκίνησαν", String.valueOf(started), Theme.statusColor("in_progress")));
+        cards2.add(statCard("Νέα στη συλλογή", String.valueOf(added), Theme.txtMuted()));
+        sp.add(cards2); sp.add(Ui.vgap(16));
+
+        // Συγκριση με την προηγουμενη χρονια + μικρα στοιχεια
+        int prevDone = completedIn(y - 1).size();
+        int minutes = 0, prevMinutes = 0;
+        for (MediaItem i : app.collection) { minutes += minutesIn(i, y); prevMinutes += minutesIn(i, y - 1); }
+        String topGenre = done.stream().filter(i -> !i.getGenre().isBlank())
+                .collect(Collectors.groupingBy(MediaItem::getGenre, Collectors.counting()))
+                .entrySet().stream().max(Map.Entry.comparingByValue()).map(Map.Entry::getKey).orElse("—");
+        JPanel extra = new JPanel(new GridLayout(1, 3, 10, 0));
+        extra.setOpaque(false); extra.setAlignmentX(Component.LEFT_ALIGNMENT); extra.setMaximumSize(new Dimension(Integer.MAX_VALUE, 30));
+        JLabel g1 = new JLabel("Δημοφιλέστερο είδος: " + topGenre, new GlyphIcon(GlyphIcon.Kind.FLAME, new Color(234,88,12), 16,16), SwingConstants.LEFT);
+        g1.setFont(Theme.FONT_BODY); g1.setForeground(Theme.accent()); g1.setIconTextGap(6);
+        JLabel g2 = new JLabel("Platinum: " + plat + "   ·   Επαναλήψεις: " + rewatches, new GlyphIcon(GlyphIcon.Kind.TROPHY, Theme.gameCol(), 16,16), SwingConstants.LEFT);
+        g2.setFont(Theme.FONT_BODY); g2.setForeground(Theme.gameCol()); g2.setIconTextGap(6);
+        JLabel g3 = new JLabel();
+        if (prevDone > 0 || prevMinutes > 0) {
+            int dd = done.size() - prevDone, dh = Math.round(minutes / 60f) - Math.round(prevMinutes / 60f);
+            g3.setText("vs " + (y - 1) + ":  " + (dd >= 0 ? "+" : "−") + Math.abs(dd) + " ολοκλ.  ·  " + (dh >= 0 ? "+" : "−") + Math.abs(dh) + " ώρες");
+            g3.setToolTipText("Σε σχέση με το " + (y - 1) + ": " + prevDone + " ολοκληρωμένα, " + Math.round(prevMinutes / 60f) + " ώρες");
+            g3.setForeground(dd >= 0 && dh >= 0 ? Theme.statusColor("completed") : Theme.txtMuted());
+        } else { g3.setText("Πρώτη χρονιά με καταγραφές"); g3.setForeground(Theme.txtMuted()); }
+        g3.setFont(Theme.FONT_BODY);
+        extra.add(g1); extra.add(g2); extra.add(g3);
+        sp.add(extra); sp.add(Ui.vgap(20));
+
+        if (y == LocalDate.now().getYear()) { sp.add(goalPanel(done.size())); sp.add(Ui.vgap(22)); }
+
+        sp.add(statsHeading("Χρόνος")); sp.add(Ui.vgap(8));
+        sp.add(timePanel(y)); sp.add(Ui.vgap(22));
+
+        // Μηνας-μηνας: γραφημα Ιαν..Δεκ
+        int[][] monthly = new int[12][4];
+        for (MediaItem i : done) monthly[Fmt.completionDate(i).getMonthValue() - 1][Fmt.typeIndex(i)]++;
+        sp.add(statsHeading("Ολοκληρωμένα ανά μήνα")); sp.add(Ui.vgap(4));
+        sp.add(typeLegend()); sp.add(Ui.vgap(6));
+        MonthlyChart mc = new MonthlyChart(monthly, YearMonth.of(y, 12)); mc.setAlignmentX(Component.LEFT_ALIGNMENT);
+        sp.add(mc); sp.add(Ui.vgap(22));
+
+        // Δραστηριοτητα της χρονιας (μεχρι σημερα για την τρεχουσα)
+        Map<LocalDate, List<String>> activity = activityEvents();
+        activity.keySet().removeIf(d -> d.getYear() != y);
+        sp.add(statsHeading("Δραστηριότητα " + y)); sp.add(Ui.vgap(10));
+        LocalDate end = y == LocalDate.now().getYear() ? LocalDate.now() : LocalDate.of(y, 12, 31);
+        ActivityHeatmap hm = new ActivityHeatmap(activity, end); hm.setAlignmentX(Component.LEFT_ALIGNMENT);
+        sp.add(hm); sp.add(Ui.vgap(24));
+
+        if (done.isEmpty()) {
+            JLabel none = new JLabel("Δεν υπάρχουν καταχωρήσεις που ολοκληρώθηκαν το " + y + ".");
+            none.setFont(Theme.FONT_BODY); none.setForeground(Theme.txtMuted()); none.setAlignmentX(Component.LEFT_ALIGNMENT);
+            sp.add(none);
+        } else {
+            // Τα καλυτερα της χρονιας
+            List<MediaItem> top = done.stream().filter(i -> i.getRating() > 0)
+                    .sorted(Comparator.comparingInt(MediaItem::getRating).reversed().thenComparing(i -> !i.isFavorite()))
+                    .limit(10).collect(Collectors.toList());
+            if (!top.isEmpty()) {
+                sp.add(statsHeading("Τα καλύτερα του " + y)); sp.add(Ui.vgap(8));
+                for (MediaItem i : top) { sp.add(itemLine(i, Fmt.starsStr(i.getRating()) + "  ")); sp.add(Ui.vgap(4)); }
+                sp.add(Ui.vgap(18));
+            }
+            // Βαθμολογιες της χρονιας
+            int[] rc = new int[6];
+            for (MediaItem i : done) if (i.getRating() >= 1 && i.getRating() <= 5) rc[i.getRating()]++;
+            int maxR = 1; for (int s = 1; s <= 5; s++) maxR = Math.max(maxR, rc[s]);
+            if (maxR > 0 && Arrays.stream(rc).sum() > 0) {
+                sp.add(statsHeading("Κατανομή βαθμολογιών")); sp.add(Ui.vgap(10));
+                for (int s = 5; s >= 1; s--) { sp.add(barRow(Fmt.starsStr(s), rc[s], maxR, new Color(234,179,8), Theme.FONT_SYM)); sp.add(Ui.vgap(6)); }
+                sp.add(Ui.vgap(14));
+            }
+            // Μηνα-μηνα: τι ολοκληρωθηκε (κλικ σε τιτλο -> προβολη)
+            sp.add(statsHeading("Μήνα-μήνα")); sp.add(Ui.vgap(8));
+            Map<Integer, List<MediaItem>> byMonth = new TreeMap<>();
+            for (MediaItem i : done) byMonth.computeIfAbsent(Fmt.completionDate(i).getMonthValue(), k -> new ArrayList<>()).add(i);
+            for (Map.Entry<Integer, List<MediaItem>> en : byMonth.entrySet()) {
+                JLabel mh = new JLabel(Main.MONTH_NAMES[en.getKey() - 1] + "  ·  " + en.getValue().size());
+                mh.setFont(Theme.FONT_CARD); mh.setForeground(Theme.txt()); mh.setAlignmentX(Component.LEFT_ALIGNMENT);
+                sp.add(mh); sp.add(Ui.vgap(4));
+                for (MediaItem i : en.getValue()) { sp.add(itemLine(i, "")); sp.add(Ui.vgap(2)); }
+                sp.add(Ui.vgap(10));
+            }
+        }
+        sp.add(Box.createVerticalGlue());
+        sp.revalidate(); sp.repaint();
+    }
+
+    // Μια γραμμη καταχωρησης στην αναδρομη: (προθεμα) τιτλος · ετος [τυπος] — κλικ για προβολη
+    private JComponent itemLine(MediaItem i, String prefix) {
+        String base = prefix + i.getTitle() + "  (" + i.getYear() + ")  [" + Fmt.typeLabel(i) + "]" + (i.isFavorite() ? "  ♥" : "");
+        JLabel l = new JLabel(base);
+        l.setFont(Theme.FONT_SYM); l.setForeground(Theme.txt()); l.setAlignmentX(Component.LEFT_ALIGNMENT);
+        l.setBorder(new EmptyBorder(0, 8, 0, 0));
+        l.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        l.setToolTipText("Κλικ για προβολή");
+        l.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override public void mouseClicked(java.awt.event.MouseEvent e) { app.openViewDialog(i); }
+            @Override public void mouseEntered(java.awt.event.MouseEvent e) { l.setForeground(Theme.accent()); }
+            @Override public void mouseExited(java.awt.event.MouseEvent e)  { l.setForeground(Theme.txt()); }
+        });
+        return l;
+    }
+
+    // Γεγονοτα για το heatmap: εναρξεις, ολοκληρωσεις, Platinum
+    Map<LocalDate, List<String>> activityEvents() {
+        Map<LocalDate, List<String>> activity = new HashMap<>();
+        for (MediaItem i : app.collection) {
+            LocalDate done = Fmt.completionDate(i);
+            if (done != null) activity.computeIfAbsent(done, d -> new ArrayList<>()).add("✓ " + i.getTitle() + " (ολοκλήρωση)");
+            LocalDate start = Fmt.parseDate(Fmt.startDateOf(i));
+            if (start != null && !start.equals(done)) activity.computeIfAbsent(start, d -> new ArrayList<>()).add("▶ " + i.getTitle() + " (έναρξη)");
+            if (i instanceof VideoGame g && g.hasPlatinum()) {
+                LocalDate pd = Fmt.parseDate(g.getPlatinumDate());
+                if (pd != null) activity.computeIfAbsent(pd, d -> new ArrayList<>()).add("🏆 " + i.getTitle() + " (Platinum)");
+            }
+        }
+        return activity;
+    }
+
     // ── Χρονος: ποσα λεπτα «ανηκουν» σε ενα ετος (year <= 0 → ολα) ───────────
     int minutesIn(MediaItem i, int year) {
         LocalDate done = Fmt.completionDate(i), start = Fmt.parseDate(Fmt.startDateOf(i));
@@ -231,8 +498,10 @@ final class StatsView {
         return m;
     }
 
-    JPanel timePanel() {
-        int year = LocalDate.now().getYear();
+    JPanel timePanel() { return timePanel(LocalDate.now().getYear()); }
+
+    JPanel timePanel(int year) {
+        String when = year == LocalDate.now().getYear() ? "φέτος" : "το " + year;
         int[] yearBy = new int[4], allBy = new int[4];
         int missing = 0;
         for (MediaItem i : app.collection) {
@@ -246,7 +515,7 @@ final class StatsView {
         p.setBorder(new CompoundBorder(new LineBorder(Theme.border(),1,true), new EmptyBorder(14,16,14,16)));
         JPanel nums = new JPanel(new GridLayout(2,1,0,4)); nums.setOpaque(false);
         JLabel big = new JLabel(Math.round(yTot / 60f) + " ώρες"); big.setFont(Fonts.ui(Font.BOLD, 26)); big.setForeground(Theme.accent());
-        JLabel sub = new JLabel("φέτος  ·  " + Math.round(aTot / 60f) + " συνολικά"); sub.setFont(Theme.FONT_SMALL); sub.setForeground(Theme.txtMuted());
+        JLabel sub = new JLabel(when + "  ·  " + Math.round(aTot / 60f) + " συνολικά"); sub.setFont(Theme.FONT_SMALL); sub.setForeground(Theme.txtMuted());
         nums.add(big); nums.add(sub);
         p.add(nums, BorderLayout.WEST);
         // Στοιβαγμενη μπαρα ανα τυπο για φετος
@@ -274,7 +543,7 @@ final class StatsView {
         for (int t = 0; t < 4; t++) if (yearBy[t] > 0)
             leg.append("<font color='").append(Fmt.hex(cols[t])).append("'>&#9632;</font>&nbsp;")
                .append(Math.round(100.0 * yearBy[t] / yTot)).append("% σε ").append(names[t]).append(" (").append(Math.round(yearBy[t] / 60f)).append(" ώρ.)&nbsp;&nbsp;&nbsp;");
-        if (yTot == 0) leg.append("Δεν υπάρχει ακόμα χρόνος για φέτος.");
+        if (yTot == 0) leg.append(when.equals("φέτος") ? "Δεν υπάρχει ακόμα χρόνος για φέτος." : "Δεν υπάρχει καταγεγραμμένος χρόνος για " + when + ".");
         leg.append("</html>");
         JLabel legL = new JLabel(leg.toString()); legL.setFont(Theme.FONT_SMALL); legL.setForeground(Theme.txtMuted()); legL.setAlignmentX(Component.LEFT_ALIGNMENT);
         right.add(legL); right.add(Ui.vgap(4));
@@ -340,7 +609,9 @@ final class StatsView {
                 plat, rew, streak, q[0], q[1], Theme.accent());
     }
 
-    void openWrappedDialog() {
+    void openWrappedDialog() { openWrappedDialog(LocalDate.now().getYear()); }
+
+    void openWrappedDialog(int initialYear) {
         TreeSet<Integer> years = new TreeSet<>(Comparator.reverseOrder());
         for (MediaItem i : app.collection) { LocalDate d = Fmt.completionDate(i); if (d != null && "completed".equals(i.getStatusKey())) years.add(d.getYear()); }
         years.add(LocalDate.now().getYear());
@@ -356,6 +627,9 @@ final class StatsView {
             cardHolder.add(card[0], BorderLayout.CENTER);
             cardHolder.revalidate(); cardHolder.repaint();
         };
+        years.add(initialYear);
+        yearBox.setModel(new DefaultComboBoxModel<>(years.toArray(new Integer[0])));
+        yearBox.setSelectedItem(initialYear);
         yearBox.addActionListener(e -> rebuild.run());
         rebuild.run();
         JPanel top = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0)); top.setOpaque(false);

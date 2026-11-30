@@ -147,6 +147,16 @@ final class SettingsDialog {
         JComboBox<String> lang = Ui.styledCombo(new String[]{"Ελληνικά (el-GR)", "English (en-US)"});
         lang.setSelectedIndex(Main.tmdbLang.startsWith("en") ? 1 : 0);
         root.add(Ui.labeled("ΓΛΩΣΣΑ ΤΙΤΛΩΝ TMDB (ονόματα και είδη μένουν στα αγγλικά)", lang)); root.add(Ui.vgap(10));
+        String[] castNames = new String[MetadataLookup.CAST_LIMITS.length];
+        int castIdx = 2;
+        for (int k = 0; k < castNames.length; k++) {
+            int n = MetadataLookup.CAST_LIMITS[k];
+            castNames[k] = n == 0 ? "Όλοι" : String.valueOf(n);
+            if (n == MetadataLookup.castLimit) castIdx = k;
+        }
+        JComboBox<String> castBox = Ui.styledCombo(castNames);
+        castBox.setSelectedIndex(castIdx);
+        root.add(Ui.labeled("ΗΘΟΠΟΙΟΙ ΑΠΟ ΤΗΝ ΑΝΑΖΗΤΗΣΗ (ταινίες & σειρές)", castBox)); root.add(Ui.vgap(10));
         root.add(Ui.labeled("ΚΛΕΙΔΙ RAWG", rawgF)); root.add(Ui.vgap(10));
         root.add(Ui.labeled("ΚΛΕΙΔΙ GOOGLE BOOKS (για ελληνικά βιβλία)", gbooksF)); root.add(Ui.vgap(20));
 
@@ -187,6 +197,7 @@ final class SettingsDialog {
             Main.yearlyGoal = (Integer) goal.getValue();
             Main.tmdbKey = tmdbF.getText().trim(); Main.rawgKey = rawgF.getText().trim(); Main.googleBooksKey = gbooksF.getText().trim();
             Main.tmdbLang = lang.getSelectedIndex() == 1 ? "en-US" : "el-GR";
+            MetadataLookup.castLimit = MetadataLookup.CAST_LIMITS[Math.max(0, castBox.getSelectedIndex())];
             app.savePrefs();
             dlg.dispose();
             if (visualChange) { app.setIconImages(AppIcon.all()); app.refreshTheme(); }
