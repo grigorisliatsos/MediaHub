@@ -378,6 +378,13 @@ final class ItemEditor {
             String bad = Fmt.firstBadDate(allDates.toArray(new String[0]));
             if (bad != null) { app.showToast("Η ημερομηνία «" + bad + "» πρέπει να είναι της μορφής ηη/μμ/εεεε", false); return; }
 
+            List<JTextField> personFields = switch (t) {
+                case "movie" -> List.of(ex1F, ex2F);
+                case "series" -> List.of(ex2F);
+                default -> List.of(ex1F);
+            };
+            if (!confirmPersonNames(dlg, existing, personFields)) return;
+
             MediaItem item = existing;
             if (isNew) {
                 final int fy = year;
@@ -461,6 +468,51 @@ final class ItemEditor {
         SwingUtilities.invokeLater(titleF::requestFocusInWindow);
         dlg.setVisible(true);
     }
+    // Αν ενα ονομα (σκηνοθετης, ηθοποιος, συγγραφεας, developer) μοιαζει με ατομο που υπαρχει ηδη
+    // με αλλη γραφη (π.χ. «Tolkien» και «J.R.R. Tolkien»), ρωταμε αν εννοειται το ιδιο, ωστε να μη
+    // δημιουργηθει διπλο προσωπο. Επιστρεφει false αν ο χρηστης πατησει «Πίσω».
+    boolean confirmPersonNames(JDialog dlg, MediaItem editing, List<JTextField> fields) {
+        Map<String, Integer> known = PersonNames.known(app.collection, editing);
+        for (PersonStore.Person p : app.people.all()) {
+            String pn = Main.norm(p.getName());
+            if (known.keySet().stream().noneMatch(k -> Main.norm(k).equals(pn))) known.put(p.getName(), 0);
+        }
+        List<Object[]> found = new ArrayList<>();          // {πεδιο, οπως γραφτηκε, προταση, checkbox}
+        Set<String> seen = new HashSet<>();
+        for (JTextField f : fields)
+            for (String typed : Main.splitNames(f.getText())) {
+                if (!seen.add(Main.norm(typed))) continue;
+                String sug = PersonNames.suggestion(typed, known);
+                if (sug == null) continue;
+                int n = known.getOrDefault(sug, 0);
+                JCheckBox cb = new JCheckBox("<html>«" + Fmt.htmlEsc(typed) + "»  →  <b>«" + Fmt.htmlEsc(sug) + "»</b>"
+                        + (n > 0 ? "  <span style='color:" + Fmt.hex(Theme.txtMuted()) + "'>(" + n + (n == 1 ? " καταχώρηση" : " καταχωρήσεις") + ")</span>" : "")
+                        + "</html>", true);
+                cb.setOpaque(false); cb.setFont(Theme.FONT_BODY); cb.setForeground(Theme.txt());
+                found.add(new Object[]{f, typed, sug, cb});
+            }
+        if (found.isEmpty()) return true;
+
+        JPanel p = new JPanel(); p.setLayout(new BoxLayout(p, BoxLayout.Y_AXIS)); p.setOpaque(false);
+        JTextArea msg = Ui.wrapText(found.size() == 1
+                ? "Το όνομα μοιάζει με άτομο που υπάρχει ήδη στη συλλογή με άλλη γραφή. Να χρησιμοποιηθεί το υπάρχον, ώστε να μη γίνει διπλό;"
+                : "Κάποια ονόματα μοιάζουν με άτομα που υπάρχουν ήδη στη συλλογή με άλλη γραφή. Να χρησιμοποιηθούν τα υπάρχοντα (τα επιλεγμένα), ώστε να μη γίνουν διπλά;",
+                Theme.FONT_BODY, Theme.txt());
+        msg.setAlignmentX(Component.LEFT_ALIGNMENT); msg.setColumns(34);
+        p.add(msg); p.add(Ui.vgap(10));
+        for (Object[] r : found) { JCheckBox cb = (JCheckBox) r[3]; cb.setAlignmentX(Component.LEFT_ALIGNMENT); p.add(cb); }
+        Object[] opts = {"Συνέχεια", "Πίσω"};
+        int c = JOptionPane.showOptionDialog(dlg, p, "Ίδιο πρόσωπο;", JOptionPane.DEFAULT_OPTION,
+                JOptionPane.QUESTION_MESSAGE, null, opts, opts[0]);
+        if (c != 0) return false;
+        for (Object[] r : found) {
+            if (!((JCheckBox) r[3]).isSelected()) continue;
+            JTextField f = (JTextField) r[0];
+            f.setText(PersonNames.replaceIn(f.getText(), (String) r[1], (String) r[2]));
+        }
+        return true;
+    }
+
     // Ολα τα μελη μιας σειρας, ταξινομημενα κατα αριθμο και μετα κατα ετος
     List<MediaItem> franchiseMembers(String franchise) {
         String f = Main.norm(franchise);

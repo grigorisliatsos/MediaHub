@@ -17,7 +17,7 @@ import java.util.*;
 public final class TestRunner {
 
     static final String[] ALL = {
-            "JsonCodecTest", "UserStoreTest", "MediaItemFactoryTest", "PersonStoreTest", "FmtTest", "MetadataLookupTest"
+            "JsonCodecTest", "UserStoreTest", "MediaItemFactoryTest", "PersonStoreTest", "FmtTest", "MetadataLookupTest", "PersonNamesTest"
     };
 
     public static void main(String[] args) throws Exception {

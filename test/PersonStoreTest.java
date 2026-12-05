@@ -33,4 +33,17 @@ class PersonStoreTest {
         Check.eq(null, s.get("A"));
         Check.yes(new File(file.getPath() + ".bak").exists(), ".bak του κατεστραμμένου αρχείου");
     }
+
+    void testMergeKeepsPhotoAndJoinsNotes() {
+        PersonStore s = new PersonStore(file);
+        s.getOrCreate("tolkien").setPhotoPath("t.jpg");
+        s.getOrCreate("tolkien").setBio("Οξφόρδη");
+        s.getOrCreate("J.R.R. Tolkien").setBio("Συγγραφέας");
+        s.merge("tolkien", "J.R.R. Tolkien");
+        s.save();
+        PersonStore r = new PersonStore(file);
+        Check.eq(null, r.get("tolkien"), "το παλιό προφίλ έφυγε");
+        Check.eq("t.jpg", r.get("J.R.R. Tolkien").getPhotoPath());
+        Check.eq("Συγγραφέας\n\nΟξφόρδη", r.get("J.R.R. Tolkien").getBio());
+    }
 }

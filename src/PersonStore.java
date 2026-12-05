@@ -50,6 +50,21 @@ public class PersonStore {
         return people.computeIfAbsent(key(name), k -> new Person(name));
     }
 
+    /**
+     * Ενωνει το προφιλ του from στο to (οταν ειναι το ιδιο ατομο γραμμενο αλλιως).
+     * Φωτογραφια: κραταμε του to, αλλιως του from. Σημειωσεις: ενωνονται.
+     */
+    public void merge(String from, String to) {
+        Person pf = get(from);
+        if (pf == null) return;
+        Person pt = getOrCreate(to);
+        if (pf == pt) { pt.name = to.trim(); return; }
+        if (pt.getPhotoPath().isEmpty()) pt.setPhotoPath(pf.getPhotoPath());
+        if (pt.getBio().isEmpty()) pt.setBio(pf.getBio());
+        else if (!pf.getBio().isEmpty() && !pt.getBio().contains(pf.getBio())) pt.setBio(pt.getBio() + "\n\n" + pf.getBio());
+        people.remove(key(from));
+    }
+
     /** Όλα τα προφίλ (π.χ. για μεταφορά σε άλλο φάκελο δεδομένων). */
     public Collection<Person> all() { return people.values(); }
 

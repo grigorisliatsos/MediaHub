@@ -148,10 +148,32 @@ final class PersonView {
             app.people.getOrCreate(name).setPhotoPath(app.imageStore.persist(path));
             afterPhotoChange.run();
         });
+        JButton mergeB = Ui.smallBtn("Συγχώνευση...");
+        mergeB.setToolTipText("Το ίδιο άτομο υπάρχει και με άλλη γραφή; Ένωσέ τα σε ένα.");
+        mergeB.addActionListener(e -> chooseMerge(dlg, name, null));
         JButton copyName = Ui.smallBtn("Αντιγραφή ονόματος");
         copyName.addActionListener(e -> { Ui.copyToClipboard(name); app.showToast("Αντιγράφηκε: " + name, true); });
-        photoBtns.add(pickPhoto); photoBtns.add(removePhoto); photoBtns.add(copyName);
+        photoBtns.add(pickPhoto); photoBtns.add(removePhoto); photoBtns.add(copyName); photoBtns.add(mergeB);
         tb.add(photoBtns);
+
+        // Πιθανα διπλα: ιδιο ατομο με αλλη γραφη (π.χ. «Tolkien» / «J.R.R. Tolkien»)
+        Map<String, Integer> known = PersonNames.known(app.collection, null);
+        List<String> similar = known.keySet().stream()
+                .filter(k -> !Main.norm(k).equals(Main.norm(name)) && PersonNames.similar(name, k))
+                .collect(Collectors.toList());
+        for (String other : similar) {
+            int n = known.get(other);
+            JPanel warn = new JPanel(new BorderLayout(10, 0)); warn.setOpaque(true); warn.setBackground(Theme.surface2());
+            warn.setBorder(new CompoundBorder(new LineBorder(Theme.border(), 1, true), new EmptyBorder(6, 10, 6, 8)));
+            warn.setAlignmentX(Component.LEFT_ALIGNMENT); warn.setMaximumSize(new Dimension(Integer.MAX_VALUE, 40));
+            JLabel wl = new JLabel("<html>Μήπως είναι το ίδιο άτομο με <b>«" + Fmt.htmlEsc(other) + "»</b> ("
+                    + n + (n == 1 ? " καταχώρηση" : " καταχωρήσεις") + ");</html>");
+            wl.setFont(Theme.FONT_SMALL); wl.setForeground(Theme.txt());
+            JButton mb = Ui.smallBtn("Συγχώνευση");
+            mb.addActionListener(e -> chooseMerge(dlg, name, other));
+            warn.add(wl, BorderLayout.CENTER); warn.add(mb, BorderLayout.EAST);
+            tb.add(Ui.vgap(8)); tb.add(warn);
+        }
         header.add(tb, BorderLayout.CENTER);
         root.add(header); root.add(Ui.vgap(20)); root.add(Ui.viewDivider()); root.add(Ui.vgap(14));
 
@@ -210,6 +232,50 @@ final class PersonView {
         dlg.setMinimumSize(new Dimension(480, 400));
         app.reflowOnResize(dlg, root);
         dlg.setLocationRelativeTo(app); dlg.setVisible(true);
+    }
+
+    // Συγχωνευση δυο γραφων του ιδιου ατομου. Αν δεν δοθει other, ο χρηστης διαλεγει απο λιστα
+    // (πρωτα τα ονοματα που μοιαζουν). Μετα ρωταμε ποια γραφη να μεινει.
+    void chooseMerge(JDialog owner, String name, String other) {
+        if (other == null) {
+            Map<String, Integer> known = PersonNames.known(app.collection, null);
+            List<String> opts = known.keySet().stream().filter(k -> !Main.norm(k).equals(Main.norm(name)))
+                    .sorted(Comparator.comparing((String k) -> !PersonNames.similar(name, k)).thenComparing(k -> k.toLowerCase()))
+                    .collect(Collectors.toList());
+            if (opts.isEmpty()) { app.showToast("Δεν υπάρχουν άλλα άτομα στη συλλογή", false); return; }
+            JComboBox<String> box = new JComboBox<>(opts.toArray(new String[0]));
+            box.setEditable(true);
+            JPanel p = new JPanel(new BorderLayout(0, 8)); p.setOpaque(false);
+            p.add(new JLabel("Ποιο άτομο είναι το ίδιο με «" + name + "»;"), BorderLayout.NORTH);
+            p.add(box, BorderLayout.CENTER);
+            int c = JOptionPane.showConfirmDialog(owner, p, "Συγχώνευση ατόμων", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
+            if (c != JOptionPane.OK_OPTION) return;
+            Object sel = box.getEditor().getItem();
+            String typed = sel == null ? "" : sel.toString().trim();
+            other = opts.stream().filter(k -> Main.norm(k).equals(Main.norm(typed))).findFirst().orElse(null);
+            if (other == null) { app.showToast("Δεν βρέθηκε το «" + typed + "» στη συλλογή", false); return; }
+        }
+        Object[] keep = {"Κράτα «" + name + "»", "Κράτα «" + other + "»", "Ακύρωση"};
+        int c = JOptionPane.showOptionDialog(owner,
+                "Όλες οι καταχωρήσεις των «" + name + "» και «" + other + "» θα γραφτούν με το ίδιο όνομα.\nΠοια γραφή να μείνει;",
+                "Συγχώνευση ατόμων", JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, keep, keep[0]);
+        if (c != 0 && c != 1) return;
+        String to = c == 0 ? name : other, from = c == 0 ? other : name;
+        int changed = mergePeople(from, to);
+        owner.dispose();
+        app.showToast("Συγχωνεύτηκαν σε «" + to + "» (" + changed + (changed == 1 ? " καταχώρηση" : " καταχωρήσεις") + ")", true);
+        openPersonDialog(to);
+    }
+
+    // Γραφει το from ως to σε ολη τη συλλογη και ενωνει τα προφιλ. Επιστρεφει ποσες καταχωρησεις αλλαξαν.
+    int mergePeople(String from, String to) {
+        app.pushUndo();
+        int changed = 0;
+        for (MediaItem i : app.collection) if (PersonNames.rename(i, from, to)) changed++;
+        app.people.merge(from, to);
+        app.people.save();
+        app.refreshList();
+        return changed;
     }
 
     // Μια γραμμη στη λιστα του προφιλ: εξωφυλλο, τιτλος · ετος, τυπος · ρολος · κατασταση, αστερια.
